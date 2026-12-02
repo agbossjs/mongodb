@@ -1,12 +1,12 @@
 /**
  * agbossjs/agboss#906 D4 and #1121, one rule for every stored JSON text: a text that is not JSON (cut off,
- * empty, damaged) is refused as a record that fails its schema is — `StoredNamesUnreadableError`, `code:
- * "stored.unreadable"`, the ids of its row — never the text, never the parser's message (it quotes the
+ * empty, damaged) is refused as a record that fails its schema is — `StoreError.UnreadableRecord`, `code:
+ * "store.unreadable-record"`, the ids of its row — never the text, never the parser's message (it quotes the
  * text), never a tenant; its `cause` is a `SyntaxError` that keeps no text. A paused run, a pause, an
  * answer-log entry and a history record alike.
  */
 import { inspect } from "node:util";
-import { StoredNamesUnreadableError } from "@agboss/core/stores";
+import { PauseResolution, PauseStatus } from "@agboss/core";
 import { VirtualClock } from "@agboss/core/testing";
 import { describe, expect, it } from "vitest";
 import {
@@ -17,7 +17,16 @@ import {
 import { idOf } from "../../src/stores/keys.js";
 import { testDatabase } from "../support/database.js";
 import { connectionTo, recordsOn } from "../support/stores.js";
-import { oldPause } from "./pause-names-0.1.0.fixtures.js";
+import { pauseOf } from "../support/pauses.js";
+import { StoreError } from "@agboss/core/stores";
+
+/** A pause answered at nine past five: the fields of its closing. */
+const resolvedPause = {
+  ...pauseOf("p1"),
+  status: PauseStatus.Resolved,
+  resolution: PauseResolution.Replied,
+  resolvedAt: "2026-01-05T09:05:00.000Z",
+};
 
 const database = testDatabase();
 const SECRET = "ssn-078-05-1120";
@@ -41,8 +50,8 @@ async function refusal(read: () => Promise<unknown>, ids: readonly string[]): Pr
     (thrown: unknown) => thrown,
   );
   if (!(error instanceof Error)) throw new TypeError("it was read, or nothing Error-like thrown");
-  expect(error).toBeInstanceOf(StoredNamesUnreadableError);
-  expect(error).toMatchObject({ code: "stored.unreadable", fields: "(the text)" });
+  expect(error).toBeInstanceOf(StoreError.UnreadableRecord);
+  expect(error).toMatchObject({ code: "store.unreadable-record", fields: "(the text)" });
   expect(error.message).toContain("is not readable");
   for (const id of ids) expect(error.message).toContain(id);
   expect(error.message).not.toContain("tenantId");
@@ -78,7 +87,7 @@ describe.each(DAMAGED)("%s", (_name, text) => {
   });
 
   it("in a pause: its record text and its closing text", async () => {
-    const { status, resolution, resolvedAt } = oldPause;
+    const { status, resolution, resolvedAt } = resolvedPause;
     for (const damaged of ["record", "closing"] as const) {
       const id = `p-${damaged}-${String(text.length)}`;
       await connectionTo(database.url())
@@ -93,7 +102,7 @@ describe.each(DAMAGED)("%s", (_name, text) => {
           status,
           isSent: true,
           resolvedAt: new Date(resolvedAt),
-          record: damaged === "record" ? text : JSON.stringify({ ...oldPause, pauseId: id }),
+          record: damaged === "record" ? text : JSON.stringify({ ...resolvedPause, pauseId: id }),
           closing:
             damaged === "closing" ? text : JSON.stringify({ status, resolution, resolvedAt }),
         });
@@ -117,7 +126,7 @@ describe.each(DAMAGED)("%s", (_name, text) => {
         _id: idOf("default", root, "run-1:s:1"),
         tenantId: "default",
         rootExecutionId: root,
-        askedAt: "2026-01-05T09:00:00.000Z",
+        askedAt: new Date("2026-01-05T09:00:00.000Z"),
         seq: text.length,
         record: text,
       });

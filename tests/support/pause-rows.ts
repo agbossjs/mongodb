@@ -3,6 +3,7 @@ import type { Db } from "mongodb";
 import { Collections } from "../../src/index.js";
 import {
   fieldsOf,
+  listingFieldsOf,
   pauseIdOf,
   type PauseDocument,
 } from "../../src/stores/paused/pause-documents.js";
@@ -35,21 +36,18 @@ export async function insertPauseRow(
     rootExecutionId: record.rootExecutionId,
     stepKey: record.stepKey,
     seq,
-    channel: record.channel,
+    target: record.target,
     record: JSON.stringify(record),
     ...fieldsOf(record),
+    ...listingFieldsOf(record),
     ...extra,
   };
   await db.collection<PauseDocument>(Collections.Pauses).insertOne(document);
 }
 
 /** A closed (taken) pause resolved at `resolvedAt`. */
-export const insertTakenRow = (
-  db: Db,
-  id: string,
-  seq: number,
-  resolvedAt: string,
-): Promise<void> => insertPauseRow(db, id, seq, { status: PauseStatus.Taken, resolvedAt });
+export const insertTakenRow = (db: Db, id: string, seq: number, resolvedAt: Date): Promise<void> =>
+  insertPauseRow(db, id, seq, { status: PauseStatus.Taken, resolvedAt });
 
 /** Inserts a mailbox of the pause `id` for `recipient`, one notice written at `headWrittenAt`, due at `nextAttemptAt`. */
 export async function insertMailboxRow(
@@ -77,7 +75,7 @@ export async function insertMailboxRow(
 }
 
 /** `count` taken pauses `t0`, `t1`, … resolved at `resolvedAt`, in one write. */
-export async function insertTakenRows(db: Db, count: number, resolvedAt: string): Promise<void> {
+export async function insertTakenRows(db: Db, count: number, resolvedAt: Date): Promise<void> {
   const documents = Array.from({ length: count }, (_, seq): PauseDocument => {
     const record: PauseRecord = {
       ...pauseOf(`t${String(seq)}`),
@@ -91,7 +89,7 @@ export async function insertTakenRows(db: Db, count: number, resolvedAt: string)
       rootExecutionId: record.rootExecutionId,
       stepKey: record.stepKey,
       seq: seq + 1,
-      channel: record.channel,
+      target: record.target,
       record: JSON.stringify(record),
       ...fieldsOf(record),
     };

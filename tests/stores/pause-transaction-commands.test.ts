@@ -8,11 +8,10 @@ import { NO_RECIPIENTS, PauseNoticeKind, type PauseRecipients } from "@agboss/co
 import { VirtualClock } from "@agboss/core/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Collections, MongoPausedExecutionRepository } from "../../src/index.js";
-import { fillPauseChannels } from "../../src/connection/pause-channels.js";
 import { pauseIdOf, type PauseDocument } from "../../src/stores/paused/pause-documents.js";
 import { commandsOf, nameOf, type Sent } from "../support/command-log.js";
 import { emptyAll, testDatabase } from "../support/database.js";
-import { ANSWER, NINE, pauseOf } from "../support/pauses.js";
+import { ANSWER, NINE, pauseOf, seenNow, withSeenNow } from "../support/pauses.js";
 import { insertMailboxRow, insertTakenRow } from "../support/pause-rows.js";
 import { connectionTo } from "../support/stores.js";
 
@@ -95,11 +94,11 @@ describe("agbossjs/agboss#1213: a pause transaction's operations are in it", () 
     await sentPause("p");
     const { store, log } = watched();
 
-    const facts = { expiresAt: LATER.toISOString(), previousExpiresAt: NINE.toISOString() };
+    const facts = { expiresAt: LATER, previousExpiresAt: NINE };
     await store.noticeOnceByTenantIdAndPauseId(
       "default",
       "p",
-      PauseNoticeKind.Extended,
+      PauseNoticeKind.TimeoutChanged,
       facts,
       LATER,
       AUDIT,
@@ -118,14 +117,17 @@ describe("agbossjs/agboss#1213: a pause transaction's operations are in it", () 
 
   it("a reassignment reads the pause and the tree's step keys (their keys only), writes both pauses and the notice, in the transaction", async () => {
     await sentPause("p");
+    // what the change is planned against is read before the store under watch is asked
+    const seen = await seenNow(storeOn(), "p");
     const { store, log } = watched();
 
     await store.reassignByTenantIdAndPauseId(
       "default",
       "p",
-      { pauseId: "p-r", assignee: "alice" },
+      { pauseId: "p-r", assignees: ["alice"], seen },
       LATER,
-      AUDIT,
+      // the old pause's `closed` goes to its channel only (listeners hear the replacement's `reassigned`)
+      { channel: "refund-approval-channel", listeners: ["audit"] },
     );
 
     expect(ofPauses(log).map(nameOf)).toEqual([
@@ -150,11 +152,11 @@ async function retentionRows(): Promise<void> {
   await store.reassignByTenantIdAndPauseId(
     "default",
     "p1",
-    { pauseId: "p2", assignee: "a" },
+    await withSeenNow(store, "p1", { pauseId: "p2", assignees: ["a"] }),
     NINE,
     NO_RECIPIENTS,
   );
-  await insertTakenRow(connectionTo(database.url()).db, "p3", 9, NINE.toISOString());
+  await insertTakenRow(connectionTo(database.url()).db, "p3", 9, NINE);
   await insertMailboxRow(connectionTo(database.url()).db, "p3", {
     headWrittenAt: NINE,
     nextAttemptAt: NINE,
@@ -202,8 +204,8 @@ describe("agbossjs/agboss#1213: the retention's transaction", () => {
 
   it("a page of removable pauses stops reading at its limit", async () => {
     const { db } = connectionTo(database.url());
-    await insertTakenRow(db, "a", 1, NINE.toISOString());
-    await insertTakenRow(db, "b", 2, NINE.toISOString());
+    await insertTakenRow(db, "a", 1, NINE);
+    await insertTakenRow(db, "b", 2, NINE);
     const { store, log } = watched();
 
     const page = await store.findClosedByResolvedAtBefore(LATER, 1);
@@ -211,27 +213,5 @@ describe("agbossjs/agboss#1213: the retention's transaction", () => {
     expect(page.pauses.map((one) => one.pauseId)).toEqual(["a"]);
     // one read of the pauses, one of their mailboxes, one of their replacements: no second batch
     expect(log.map(nameOf)).toEqual([`find ${PAUSES}`, `find ${BOXES}`, `find ${PAUSES}`]);
-  });
-});
-
-describe("agbossjs/agboss#1213: the channel heal reads the record only", () => {
-  it("it asks for the pauses that lack a channel, and for their record", async () => {
-    await storeOn().findOrCreateByStepKey(pauseOf("p"));
-    const { db } = connectionTo(database.url());
-    await db
-      .collection(Collections.Pauses)
-      .updateOne({ pauseId: "p" }, { $unset: { channel: "" } });
-    const connection = connectionTo(database.url());
-    const sent = commandsOf(connection);
-
-    await fillPauseChannels(connection.db);
-
-    expect(sent[0]?.command).toMatchObject({
-      filter: { channel: null },
-      projection: { record: 1 },
-    });
-    expect(await db.collection(Collections.Pauses).distinct("channel")).toEqual([
-      "refund-approval-channel",
-    ]);
   });
 });

@@ -1,15 +1,15 @@
 import { Clock, Injectable, PauseStatus, type PauseRecord } from "@agboss/core";
-import type {
-  PauseFilter,
-  PauseNoticeClaim,
-  PauseNoticeCounts,
-  PausePage,
-  PauseScanAfter,
-  SetAsideMailbox,
+import {
+  assertValidInstant,
+  type PauseFilter,
+  type PauseNoticeClaim,
+  type PauseNoticeCounts,
+  type PausePage,
+  type PauseScanAfter,
+  type SetAsideMailbox,
 } from "@agboss/core/stores";
 import type { Milliseconds } from "@agboss/core/units";
 import { Collections } from "../connection/collections.js";
-import { fillMissingChannels } from "../connection/pause-channels.js";
 import { MongoConnection } from "../connection/mongodb-connection.js";
 import {
   acknowledge,
@@ -26,6 +26,7 @@ import {
   assertPauseFilter,
   assertScanLimit,
   dueBy,
+  listingFilter,
   pageOf,
   reassignedUnsentBefore,
   removableBefore,
@@ -90,9 +91,18 @@ export class MongoPausedExecutionRepository extends MongoPauseTransitions {
   ): Promise<PausePage> {
     assertScanLimit(limit);
     assertPauseFilter(filter);
-    // a pause an old instance wrote after the migration has no channel: it is given one here (#1104)
-    if (filter.channel !== undefined) await fillMissingChannels(this.connection.db, { tenantId });
     return pageOf(this.connection.db, tenantFilter(tenantId, filter), limit, after);
+  }
+
+  /** Every tenant's pauses `filter` selects, paged as a tenant's: the keyset is the insertion sequence, no tenant clause. */
+  async findPageOfAllTenants(
+    filter: PauseFilter,
+    limit: number,
+    after?: string,
+  ): Promise<PausePage> {
+    assertScanLimit(limit);
+    assertPauseFilter(filter);
+    return pageOf(this.connection.db, listingFilter(filter), limit, after);
   }
 
   async findClosedByResolvedAtBefore(
@@ -101,11 +111,13 @@ export class MongoPausedExecutionRepository extends MongoPauseTransitions {
     after?: string,
   ): Promise<PausePage> {
     assertScanLimit(limit);
+    assertValidInstant(cutoff, "cutoff");
     return removablePageBefore(this.connection.db, cutoff, limit, after);
   }
 
   /** Removes the closed pauses before `cutoff` with no live mailbox, and their mailboxes, a batch per transaction. */
   async deleteByResolvedAtBefore(cutoff: Date): Promise<void> {
+    assertValidInstant(cutoff, "cutoff");
     // what this sweep removed: a reassigned pause whose replacement went in the same sweep stays for
     // the next one, so a chain is removed oldest first (#946)
     const removedByThisSweep = new Set<string>();
@@ -161,8 +173,9 @@ export class MongoPausedExecutionRepository extends MongoPauseTransitions {
     return retry(this.connection.db, claim, nextAttemptAt, problem);
   }
 
-  setAsideNotices(claim: PauseNoticeClaim, _at: Date, problem: string): Promise<boolean> {
-    return giveUp(this.connection.db, claim, problem);
+  async setAsideNotices(claim: PauseNoticeClaim, at: Date, problem: string): Promise<boolean> {
+    assertValidInstant(at, "at", "pause notice");
+    return await giveUp(this.connection.db, claim, problem);
   }
 
   setAsideStaleNoticesBefore(

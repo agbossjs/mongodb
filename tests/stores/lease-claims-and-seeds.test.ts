@@ -5,7 +5,7 @@
  * every one of its eight writes names its operation, and the cancel mark is read alone.
  */
 import { StoreClock, StoreTimeSource, type ExecutionTree } from "@agboss/core";
-import { StoreOutcomeSource, StoreOutcomeUnknownError } from "@agboss/core/stores";
+import { StoreOutcomeSource, StoreError } from "@agboss/core/stores";
 import { seconds } from "@agboss/core/units";
 import { MongoNetworkError } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,7 +36,7 @@ async function leasesOf(instanceId: string) {
   const leases = new MongoExecutionLeaseRepository(
     connection,
     new StoreClock(StoreTimeSource.Test, new HandClock()),
-    new TestApplicationContext({}, instanceId),
+    new TestApplicationContext(instanceId),
   );
   return { connection, leases };
 }
@@ -97,7 +97,7 @@ describe("a write whose own arguments cannot be read names its operation", () =>
       (failure: unknown) => failure,
     );
 
-    expect(error).toBeInstanceOf(StoreOutcomeUnknownError);
+    expect(error).toBeInstanceOf(StoreError.OutcomeUnknown);
     expect(error).toMatchObject({ operation: "requestCancel", cause: BROKEN });
   });
 
@@ -111,7 +111,7 @@ describe("a write whose own arguments cannot be read names its operation", () =>
         (failure: unknown) => failure,
       );
 
-    expect(error).toBeInstanceOf(StoreOutcomeUnknownError);
+    expect(error).toBeInstanceOf(StoreError.OutcomeUnknown);
     expect(error).toMatchObject({ operation: "claimExecutionId", cause: BROKEN });
   });
 });
@@ -145,7 +145,7 @@ describe("claimExecutionId", () => {
       (failure: unknown) => failure,
     );
 
-    expect(claimed).toBeInstanceOf(StoreOutcomeUnknownError);
+    expect(claimed).toBeInstanceOf(StoreError.OutcomeUnknown);
     expect(claimed).toMatchObject({ source: StoreOutcomeSource.Transport, cause: lost });
   });
 });
@@ -189,8 +189,8 @@ describe("a take that finds the seed of a cancel made since its first look (#111
   });
 });
 
-describe("isCancelRequested reads the mark alone", () => {
-  it("one find of the tree's lease document, projecting `cancelRequestedAt`", async () => {
+describe("isCancelRequested reads the marks of the tree in one read", () => {
+  it("one find of the tree's lease document, projecting the six mark fields", async () => {
     const { connection, leases } = await leasesOf("instance-1");
     const sent = commandsOf(connection);
 
@@ -198,7 +198,10 @@ describe("isCancelRequested reads the mark alone", () => {
 
     const finds = sent.filter((one) => nameOf(one) === `find ${Collections.ExecutionLeases}`);
     expect(finds).toHaveLength(1);
-    expect(finds[0]?.command.projection).toEqual({ cancelRequestedAt: 1 });
+    expect(finds[0]?.command.projection).toEqual({
+      ...{ cancelRequestedAt: 1, stopMode: 1, isExternallyPaused: 1 },
+      ...{ externalPauseReason: 1, externalPauseMode: 1, fencedThroughToken: 1 },
+    });
   });
 });
 
@@ -224,7 +227,7 @@ describe("acquire, when the insert of the tree's first lease answers otherwise t
       (failure: unknown) => failure,
     );
 
-    expect(error).toBeInstanceOf(StoreOutcomeUnknownError);
+    expect(error).toBeInstanceOf(StoreError.OutcomeUnknown);
     expect(error).toMatchObject({ cause: lost });
     expect(asked.n).toBe(2);
   });
@@ -242,7 +245,7 @@ describe("ping", () => {
       const store = new MongoExecutionLeaseRepository(
         lost,
         new StoreClock(StoreTimeSource.Test, new HandClock()),
-        new TestApplicationContext({}, "instance-1"),
+        new TestApplicationContext("instance-1"),
       );
       await expect(store.ping()).rejects.toThrow();
     } finally {

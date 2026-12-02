@@ -1,10 +1,10 @@
 import { PauseStatus, type PauseRecord } from "@agboss/core";
-import type { ClientSession, Db } from "mongodb";
+import { assertPauseInstants, StoreError } from "@agboss/core/stores";
+import type { ClientSession, Db, UpdateFilter } from "mongodb";
 import { z } from "zod";
 import { Collections } from "../../connection/collections.js";
 import { pauseRecordOf } from "../framework-json.js";
 import { parsedOrUnreadable } from "../unreadable.js";
-import { pauseFieldsOfVersion } from "./pause-kind.js";
 import { DUPLICATE_KEY, hasCode, idOf } from "../keys.js";
 import { nextSequence } from "../sequence.js";
 
@@ -14,8 +14,11 @@ import { nextSequence } from "../sequence.js";
  * record as the framework made it is JSON text; what changes after — `status`, `isSent`, the
  * closing (resolution, its time, the answer) and the deadline fields — are fields of their own,
  * laid over the record when read: `expiresAt`, `remindAt` and `resolvedAt` are BSON Dates (the
- * indexes' and the scans' keys), `channel` is copied out for the tenant's pages. A document of
- * schema version 1 has no deadline fields: its record's are read (it has none).
+ * indexes' and the scans' keys), `target` is copied out for the tenant's pages. A document of
+ * schema version 1 has no deadline fields: its record's are read (it has none). The fields a
+ * listing filters by (`assignees`, `externalRef`, `channel`, #1307e) are copied out beside the record
+ * — absent when the pause has none, never `null` — and kept as the record has them; the record
+ * (`firstAskedAt`, `maxExpiresAt`, `escalationLimits`, the trail) is the one source of what is read back.
  */
 export interface PauseDocument {
   _id: string;
@@ -27,10 +30,16 @@ export interface PauseDocument {
   status: PauseStatus;
   isSent: boolean;
   resolvedAt: Date | null;
-  channel: string;
+  target: string;
   expiresAt: Date | null;
   remindAt: Date | null;
   expiryBound: string | null;
+  /** Who the pause is for (a pool: any member matches a listing's `assignee`): a multikey index; absent when nobody in particular. */
+  assignees?: string[];
+  /** The reference the channel's system gave it (`by_external_ref`); absent until it has one. */
+  externalRef?: string;
+  /** The name of the channel that asks it (a listing's `channel`); absent when it has none. */
+  channel?: string;
   /** The record as created, JSON text. */
   record: string;
   /** How it closed — `{ status, resolution, resolvedAt, answer?, expiryProblem? }` —, JSON text; `null` while pending. */
@@ -43,6 +52,15 @@ export interface PauseDocument {
   /** How many times `noticeOnce…` wrote: a write to the pause that locks it against the retention's delete. */
   noticeWrites?: number;
 }
+
+/** What a pause's listing fields are as a new document holds them: only those it has. */
+export const listingFieldsOf = (
+  pause: PauseRecord,
+): Pick<PauseDocument, "assignees" | "externalRef" | "channel"> => ({
+  ...(pause.assignees === undefined ? {} : { assignees: [...pause.assignees] }),
+  ...(pause.externalRef === undefined ? {} : { externalRef: pause.externalRef }),
+  ...(pause.channel === undefined ? {} : { channel: pause.channel }),
+});
 
 /** The fields of a document a change of its pause sets. */
 export type PauseFields = Pick<
@@ -57,23 +75,14 @@ const Stored = z.object({
   closing: z.string().nullable(),
   expiresAt: z.date().nullable().optional(),
   remindAt: z.date().nullable().optional(),
+  // never read back as such, but a query's key: a text here would sort apart (retention, the re-send scan)
+  resolvedAt: z.date().nullable().optional(),
+  askedAt: z.date().optional(),
   expiryBound: z.string().nullable().optional(),
 });
 const Ids = z.object({ pauseId: z.string().optional(), rootExecutionId: z.string().optional() });
 
 const Fields = z.record(z.string(), z.unknown());
-
-/** The instant of an ISO 8601 text a record holds; a text that is none is a `TypeError`. */
-export function dateOf(text: string, field: string): Date {
-  const instant = new Date(text);
-  if (Number.isNaN(instant.getTime()))
-    throw new TypeError(`a pause's ${field} is an ISO 8601 time, not ${JSON.stringify(text)}`);
-  return instant;
-}
-
-/** `text` as a BSON Date, `null` when absent. */
-export const dateOrNull = (text: string | undefined, field: string): Date | null =>
-  text === undefined ? null : dateOf(text, field);
 
 /** The deadline fields a document keeps over its record's: `undefined` for a document without them. */
 function deadlinesOf(stored: z.infer<typeof Stored>): readonly (readonly [string, unknown])[] {
@@ -88,14 +97,23 @@ function deadlinesOf(stored: z.infer<typeof Stored>): readonly (readonly [string
 
 /** The record a document keeps: the created record, its closing over it, its status, sending and deadlines. */
 export function pauseOfDocument(found: unknown): PauseRecord {
-  const stored = Stored.parse(found);
+  // a text where a BSON Date belongs (a hand-written migration's) is refused, naming the field, never the value
+  const parsed = Stored.safeParse(found);
   // a text that is not JSON names the pause by its ids, never by the text or a tenant (#906 D4)
   const ids = Ids.parse(found);
+  if (!parsed.success)
+    throw new StoreError.UnreadableRecord({
+      record: "pause",
+      ids: Object.entries(ids)
+        .flatMap(([key, value]) => (typeof value === "string" ? [`${key} ${value}`] : []))
+        .join(", "),
+      // the fields of a document are all at its top: one name each
+      fields: parsed.error.issues.map((issue) => String(issue.path[0])).join(", "),
+    });
+  const stored = parsed.data;
   const closing =
     stored.closing === null ? {} : Fields.parse(parsedOrUnreadable("pause", stored.closing, ids));
-  const created = pauseFieldsOfVersion(
-    Fields.parse(parsedOrUnreadable("pause", stored.record, ids)),
-  );
+  const created = Fields.parse(parsedOrUnreadable("pause", stored.record, ids));
   const record: Record<string, unknown> = {
     ...created,
     ...closing,
@@ -107,6 +125,17 @@ export function pauseOfDocument(found: unknown): PauseRecord {
     else if (value !== undefined) record[key] = value;
   }
   return pauseRecordOf(record);
+}
+
+/**
+ * What a transition hands back: a copy (the caller's own `Date`s are never inside the stored state or
+ * what it returns), as a read gives the record — a field the pause has none of is no key, not `undefined`.
+ */
+export function returnedPause(pause: PauseRecord): PauseRecord {
+  const copy = structuredClone(pause);
+  for (const key of Object.keys(copy) as (keyof PauseRecord)[])
+    if (copy[key] === undefined) Reflect.deleteProperty(copy, key);
+  return copy;
 }
 
 export const pauseIdOf = (tenantId: string, pauseId: string): string => idOf(tenantId, pauseId);
@@ -125,15 +154,50 @@ export function closingOf(pause: PauseRecord): string | null {
 
 /** The fields a change of a pause sets: status, sending, closing and deadlines, as the record has them now. */
 export function fieldsOf(pause: PauseRecord): PauseFields {
+  // an Invalid Date is no BSON Date and no JSON time: refused before anything is written
+  assertPauseInstants(pause);
   return {
     status: pause.status,
     isSent: pause.isSent,
-    resolvedAt: dateOrNull(pause.resolvedAt, "resolvedAt"),
-    expiresAt: dateOrNull(pause.expiresAt, "expiresAt"),
-    remindAt: dateOrNull(pause.remindAt, "remindAt"),
+    resolvedAt: pause.resolvedAt ?? null,
+    expiresAt: pause.expiresAt ?? null,
+    remindAt: pause.remindAt ?? null,
     expiryBound: pause.expiryBound ?? null,
     closing: closingOf(pause),
     reassignedTo: pause.reassignedTo ?? null,
+  };
+}
+
+/**
+ * What a change of `before` into `after` writes: the fields of its status, closing and deadlines,
+ * and — when its chain of custody or its pool of assignees changed (a deadline moved, a reassignment,
+ * the channel's reference), which the created record holds — the record itself, whole, with the
+ * listing fields that follow it: `assignees` and `externalRef` set, or unset when the record has
+ * none (never `null`). The channel of a pause never changes.
+ */
+export function writtenFieldsOf(
+  before: PauseRecord,
+  after: PauseRecord,
+): UpdateFilter<PauseDocument> {
+  const isRecordChanged =
+    after.trail !== before.trail ||
+    after.assignees !== before.assignees ||
+    after.externalRef !== before.externalRef;
+  if (!isRecordChanged) return { $set: fieldsOf(after) };
+  const { assignees, externalRef } = listingFieldsOf(after);
+  // an empty `$unset` is an error before MongoDB 5.0: named only when there is a field to remove
+  const unset = {
+    ...(assignees === undefined ? { assignees: "" as const } : {}),
+    ...(externalRef === undefined ? { externalRef: "" as const } : {}),
+  };
+  return {
+    $set: {
+      ...fieldsOf(after),
+      record: JSON.stringify(after),
+      ...(assignees === undefined ? {} : { assignees }),
+      ...(externalRef === undefined ? {} : { externalRef }),
+    },
+    ...(Object.keys(unset).length === 0 ? {} : { $unset: unset }),
   };
 }
 
@@ -143,6 +207,8 @@ export async function insertPause(
   session: ClientSession,
   pause: PauseRecord,
 ): Promise<void> {
+  // before the sequence is drawn: a refused pause leaves no trace, not even a gap in the numbers
+  assertPauseInstants(pause);
   const document: PauseDocument = {
     _id: pauseIdOf(pause.tenantId, pause.pauseId),
     tenantId: pause.tenantId,
@@ -150,18 +216,20 @@ export async function insertPause(
     stepKey: pause.stepKey,
     pauseId: pause.pauseId,
     seq: await nextSequence(db, Collections.Pauses),
-    channel: pause.channel,
+    target: pause.target,
     record: JSON.stringify(pause),
     ...fieldsOf(pause),
+    ...listingFieldsOf(pause),
     ...(pause.reassignedFrom === undefined
       ? {}
-      : { reassignedFrom: pause.reassignedFrom, askedAt: dateOf(pause.askedAt, "askedAt") }),
+      : { reassignedFrom: pause.reassignedFrom, askedAt: pause.askedAt }),
   };
   await db.collection<PauseDocument>(Collections.Pauses).insertOne(document, { session });
 }
 
 /** The pause of the step in its tenant's tree when one exists, else `pause` saved — one upsert, then a read. */
 export async function findOrCreatePause(db: Db, pause: PauseRecord): Promise<PauseRecord> {
+  assertPauseInstants(pause);
   const pauses = db.collection<PauseDocument>(Collections.Pauses);
   const step = {
     tenantId: pause.tenantId,
@@ -173,9 +241,10 @@ export async function findOrCreatePause(db: Db, pause: PauseRecord): Promise<Pau
     ...step,
     pauseId: pause.pauseId,
     seq: await nextSequence(db, Collections.Pauses),
-    channel: pause.channel,
+    target: pause.target,
     record: JSON.stringify(pause),
     ...fieldsOf(pause),
+    ...listingFieldsOf(pause),
   };
   try {
     await pauses.updateOne(step, { $setOnInsert: document }, { upsert: true });

@@ -21,10 +21,14 @@ export const SHARDS = {
   leases: {
     mutate: [
       "src/stores/mongo-execution-lease.repository.ts",
+      "src/stores/mongo-lease-marks.repository.ts",
       "src/stores/lease-documents.ts",
+      "src/stores/lease-marks.ts",
+      "src/stores/lease-seed.ts",
+      "src/stores/status-log.ts",
       "src/stores/store-time.ts",
     ],
-    tests: [CONFORMANCE, "tests/stores/lease-*.test.ts"],
+    tests: [CONFORMANCE, "tests/stores/{lease-*,cluster-mirror,status-log}.test.ts"],
     contracts: ["executionLease"],
   },
   // the fence every fencing write checks in its own transaction: the lease written, the business
@@ -44,10 +48,12 @@ export const SHARDS = {
     mutate: [
       "src/stores/mongo-fenced-effect.repository.ts",
       "src/stores/fenced-effects/*.ts",
+      "src/connection/ambient.ts",
       "src/stores/key-entry.ts",
       "src/stores/keys.ts",
       "src/stores/mongo-outbound-call.repository.ts",
       "src/stores/outbound-calls/outbound-call-documents.ts",
+      "src/stores/outbound-calls/outbound-call-lookup.ts",
       "src/stores/outbound-call-pages.ts",
     ],
     tests: [CONFORMANCE, "tests/stores/{fenced-effect*,outbound-call*}.test.ts"],
@@ -59,11 +65,7 @@ export const SHARDS = {
     // two mutants at a time: three loops that page for ever starve the servers' elections, and the mutants running then end
     // in transport errors, RuntimeErrors Stryker leaves out of the score (agbossjs/mongodb#103)
     concurrency: 2,
-    mutate: [
-      "src/stores/mongo-paused-execution.repository.ts",
-      "src/stores/paused/*.ts",
-      "src/connection/pause-channels.ts",
-    ],
+    mutate: ["src/stores/mongo-paused-execution.repository.ts", "src/stores/paused/*.ts"],
     tests: [CONFORMANCE, "tests/stores/{pause*,paused*}.test.ts"],
     contracts: ["pausedExecution"],
   },
@@ -83,7 +85,7 @@ export const SHARDS = {
   },
   // the child queue: a claim, a save, a release (the queue store itself)
   queue: {
-    mutate: ["src/stores/mongo-child-execution-queue.repository.ts"],
+    mutate: ["src/stores/mongo-child-execution-queue.repository.ts", "src/stores/child-queue/*.ts"],
     tests: [CONFORMANCE, "tests/stores/{queue-watch,child-queue*}.test.ts"],
     contracts: ["childExecutionQueue"],
   },
@@ -128,8 +130,14 @@ export const SHARDS = {
     mutate: [
       "src/stores/mongo-execution-record.repository.ts",
       "src/stores/records/record-writes.ts",
+      "src/stores/records/record-interrupt.ts",
+      "src/stores/records/record-threads.ts",
+      "src/stores/records/record-idle.ts",
     ],
-    tests: [CONFORMANCE, "tests/stores/{execution-record*,minted-thread}.test.ts"],
+    tests: [
+      CONFORMANCE,
+      "tests/stores/{execution-record*,minted-thread,pause-answer-instants}.test.ts",
+    ],
     contracts: ["executionRecord"],
   },
   // the execution tree store (agbossjs/mongodb#105, agbossjs/agboss#105): `saveIfAbsentInTree`, one upsert with
@@ -154,11 +162,11 @@ export const SHARDS = {
     mutate: ["src/stores/{local-order,sequence}.ts"],
     tests: ["tests/stores/{local-order,sequence}*.test.ts", "tests/stores/fence-keys.test.ts"],
   },
-  // the settings read from the environment and from a settings object (agbossjs/agboss#789, #1029,
-  // #1129): the URL's database, the liveness bound, every field named when it is wrong
+  // the settings of a settings object and of the driver's resolved ones (agbossjs/agboss#789, #1029,
+  // #1129, #1324): the URL's database, the liveness bound, every field named when it is wrong
   settings: {
     mutate: ["src/connection/settings.ts"],
-    tests: ["tests/connection/{settings*,environment-fields,watch-liveness-*}.test.ts"],
+    tests: ["tests/connection/{settings*,watch-liveness-*}.test.ts"],
   },
   // the `agboss-mongodb` command (agbossjs/agboss#891): its arguments, its exit codes, and the
   // passwords it never prints
@@ -196,7 +204,7 @@ export const SHARDS = {
     ],
   },
   // the outcome of a write whose answer was lost (agbossjs/agboss#1017, mongodb#76, #82): a
-  // whitelist, "not applied" only where the server's reply proves it, else StoreOutcomeUnknownError
+  // whitelist, "not applied" only where the server's reply proves it, else StoreError.OutcomeUnknown
   outcome: {
     mutate: ["src/connection/{classified-db,outcome}.ts"],
     tests: [

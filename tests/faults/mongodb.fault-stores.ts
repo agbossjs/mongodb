@@ -1,4 +1,3 @@
-import type { Secret } from "@agboss/core";
 import { secret } from "@agboss/core";
 import { FaultStoreTime, type FaultStoreSet } from "@agboss/core/testing/faults";
 import {
@@ -16,7 +15,7 @@ import {
   MongoFencedEffectRepository,
   MongoOutboundCallRepository,
   MongoPausedExecutionRepository,
-  type MongoTransaction,
+  requireMongoTransaction,
 } from "../../src/index.js";
 
 /**
@@ -27,15 +26,10 @@ import {
  * writes its business document in the fenced effect's transaction, with its session.
  */
 
-/** The environment the stores read: the deployment. */
-export class MongoFaultEnvironment {
-  mongodbUrl!: Secret;
-}
-
 /** The collection of the fixture's business documents. */
 export const FAULT_BUSINESS_ROWS = "fault_business_rows";
 
-export const faultStores: FaultStoreSet<MongoTransaction> = {
+export const faultStores: FaultStoreSet = {
   // agbossjs/agboss#799: the leases expire by the server's $$NOW, at the real rate — the fault suite
   // reads the history on it, whatever the pods' timeScale
   storeTime: FaultStoreTime.Database,
@@ -59,12 +53,15 @@ export const faultStores: FaultStoreSet<MongoTransaction> = {
     MongoOutboundCallRepository,
     MongoPausedExecutionRepository,
   ],
-  environment: {
-    contract: MongoFaultEnvironment,
-    values: { mongodbUrl: secret("AGBOSS_FAULT_DATABASE_URL") },
+  // the deployment the pod's `@DatabaseStorage` opens (the pod resolves the secret from its process env)
+  storage: {
+    backend: "mongodb",
+    settings: { kind: "mongodb", url: secret("AGBOSS_FAULT_DATABASE_URL") },
   },
   businessRows: {
-    insert: async ({ db, session }, row) => {
+    // the effect's ambient transaction (#1317c)
+    insert: async (row) => {
+      const { db, session } = requireMongoTransaction();
       await db.collection(FAULT_BUSINESS_ROWS).insertOne({ row }, { session });
     },
     committed: async (app) => {

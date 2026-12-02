@@ -4,23 +4,20 @@
  * step that two instances make at once, a paused run's own reads and deletes.
  */
 import { PauseStatus, type PauseRecord } from "@agboss/core";
-import { StoredNamesUnreadableError, PauseNoticeKind } from "@agboss/core/stores";
+import { PauseNoticeKind } from "@agboss/core/stores";
 import { VirtualClock } from "@agboss/core/testing";
 import { MongoServerError, type Db } from "mongodb";
 import { beforeEach, describe, expect, it } from "vitest";
-import { fillPauseChannels } from "../../src/connection/pause-channels.js";
 import { Collections, MongoConnection, MongoPausedExecutionRepository } from "../../src/index.js";
 import { idOf } from "../../src/stores/keys.js";
 import {
-  dateOf,
-  dateOrNull,
   fieldsOf,
   findOrCreatePause,
   insertPause,
 } from "../../src/stores/paused/pause-documents.js";
 import { mailboxesOf } from "../../src/stores/paused/pause-mailboxes.js";
 import { emptyAll, testDatabase } from "../support/database.js";
-import { NINE, pauseOf } from "../support/pauses.js";
+import { NINE, pauseOf, seenNow } from "../support/pauses.js";
 import { connectionTo } from "../support/stores.js";
 
 const database = testDatabase();
@@ -38,20 +35,27 @@ interface PausedRow {
   workflowVersion: string;
   configHash: string;
 }
-const badTime = (field: string) =>
-  new TypeError(`a pause's ${field} is an ISO 8601 time, not "soon"`);
-
 describe("agbossjs/agboss#1213: the times a record holds", () => {
-  it("a text that is no time is refused by the field and the text", () => {
-    expect(() => dateOf("soon", "askedAt")).toThrowError(badTime("askedAt"));
-    expect(dateOrNull(undefined, "expiresAt")).toBeNull();
-    expect(dateOrNull("2026-01-05T09:00:00.000Z", "expiresAt")).toStrictEqual(NINE);
+  it("a deadline and a close time are BSON Dates in the fields, null when absent", () => {
+    expect(fieldsOf(pauseOf("p"))).toMatchObject({
+      expiresAt: null,
+      remindAt: null,
+      resolvedAt: null,
+    });
+    expect(
+      fieldsOf({ ...pauseOf("p"), expiresAt: NINE, remindAt: NINE, resolvedAt: NINE }),
+    ).toMatchObject({ expiresAt: NINE, remindAt: NINE, resolvedAt: NINE });
   });
 
-  it.each(["resolvedAt", "expiresAt", "remindAt"] as const)(
-    "a %s that is no time is refused by its name when the fields are made",
+  it.each(["resolvedAt", "expiresAt", "remindAt", "askedAt"] as const)(
+    "an Invalid Date in %s is refused by its name when the fields are made",
     (field) => {
-      expect(() => fieldsOf({ ...pauseOf("p"), [field]: "soon" })).toThrowError(badTime(field));
+      expect(() => fieldsOf({ ...pauseOf("p"), [field]: new Date(Number.NaN) })).toThrowError(
+        expect.objectContaining({
+          name: "StoreError.UnreadableRecord",
+          message: expect.stringContaining(field),
+        }),
+      );
     },
   );
 
@@ -63,9 +67,9 @@ describe("agbossjs/agboss#1213: the times a record holds", () => {
         insertPause(connection.db, session, {
           ...pauseOf("r"),
           reassignedFrom: "p",
-          askedAt: "soon",
+          askedAt: new Date(Number.NaN),
         }),
-      ).rejects.toThrowError(badTime("askedAt"));
+      ).rejects.toThrowError(expect.objectContaining({ name: "StoreError.UnreadableRecord" }));
       await insertPause(connection.db, session, pauseOf("plain"));
     } finally {
       await session.endSession();
@@ -80,7 +84,7 @@ describe("agbossjs/agboss#1213: the times a record holds", () => {
 
 describe("agbossjs/agboss#1213: the fields a document keeps over its record's", () => {
   it("a document of schema version 1, with no deadline fields, reads the record's own", async () => {
-    const deadline = "2026-01-06T09:00:00.000Z";
+    const deadline = new Date("2026-01-06T09:00:00.000Z");
     await storeOn().findOrCreateByStepKey({
       ...pauseOf("p"),
       expiresAt: deadline,
@@ -96,24 +100,56 @@ describe("agbossjs/agboss#1213: the fields a document keeps over its record's", 
     expect(read).toMatchObject({ expiresAt: deadline, remindAt: deadline });
   });
 
-  it("a pending pause has no closing text, stored or after an extension", async () => {
+  it("a pending pause has no closing text, stored or after a deadline change", async () => {
     const store = storeOn();
-    await store.findOrCreateByStepKey({ ...pauseOf("p"), expiresAt: "2026-01-06T09:00:00.000Z" });
+    await store.findOrCreateByStepKey({
+      ...pauseOf("p"),
+      expiresAt: new Date("2026-01-06T09:00:00.000Z"),
+    });
     expect((await pauses().findOne({ pauseId: "p" }))?.closing).toBeNull();
 
-    await store.extendByTenantIdAndPauseId(
+    await store.changeTimeoutByTenantIdAndPauseId(
       "default",
       "p",
       {
-        expiresAt: "2026-01-07T09:00:00.000Z",
-        previousExpiresAt: "2026-01-06T09:00:00.000Z",
-        remindAt: undefined,
+        expiresAt: new Date("2026-01-07T09:00:00.000Z"),
+        previousExpiresAt: new Date("2026-01-06T09:00:00.000Z"),
+        seen: await seenNow(store, "p"),
       },
       NINE,
       { listeners: [] },
     );
 
     expect((await pauses().findOne({ pauseId: "p" }))?.closing).toBeNull();
+  });
+
+  it("a deadline taken away is a null field the scans' indexes skip, and reads back as none", async () => {
+    const store = storeOn();
+    await store.findOrCreateByStepKey({
+      ...pauseOf("p"),
+      expiresAt: new Date("2026-01-06T09:00:00.000Z"),
+      remindAt: new Date("2026-01-06T08:00:00.000Z"),
+    });
+
+    const changed = await store.changeTimeoutByTenantIdAndPauseId(
+      "default",
+      "p",
+      {
+        previousExpiresAt: new Date("2026-01-06T09:00:00.000Z"),
+        seen: await seenNow(store, "p"),
+      },
+      NINE,
+      { listeners: [] },
+    );
+
+    expect(Object.keys(changed ?? {})).not.toContain("expiresAt");
+    expect(await pauses().findOne({ pauseId: "p" })).toMatchObject({
+      expiresAt: null,
+      remindAt: null,
+    });
+    const read = await store.findByTenantIdAndPauseId("default", "p");
+    expect(Object.keys(read ?? {})).not.toContain("expiresAt");
+    expect(Object.keys(read ?? {})).not.toContain("remindAt");
   });
 });
 
@@ -130,21 +166,6 @@ describe("agbossjs/agboss#1213: a text that is no JSON names its row by its ids"
 
     await expect(storeOn().findByTenantIdAndPauseId("default", "p")).rejects.toThrowError(
       unreadable("pauseId p, rootExecutionId run-1"),
-    );
-  });
-
-  it("a channel the migration fills from a record that is no JSON", async () => {
-    await storeOn().findOrCreateByStepKey(pauseOf("p"));
-    await pauses().updateOne(
-      { pauseId: "p" },
-      { $set: { record: "{nope" }, $unset: { channel: "" } },
-    );
-
-    const refused = fillPauseChannels(dbOf());
-
-    await expect(refused).rejects.toBeInstanceOf(StoredNamesUnreadableError);
-    await expect(refused).rejects.toThrowError(
-      "a stored pause is not readable: the text is not valid JSON",
     );
   });
 
@@ -236,8 +257,8 @@ describe("agbossjs/agboss#1213: the paused run and the pause's own reads", () =>
     await store.noticeOnceByTenantIdAndPauseId(
       "default",
       "p",
-      PauseNoticeKind.Extended,
-      { expiresAt: undefined, previousExpiresAt: "2026-01-05T09:00:00.000Z" },
+      PauseNoticeKind.TimeoutChanged,
+      { expiresAt: undefined, previousExpiresAt: new Date("2026-01-05T09:00:00.000Z") },
       NINE,
       { listeners: ["audit"] },
     );

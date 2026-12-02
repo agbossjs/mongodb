@@ -1,6 +1,6 @@
 /**
  * agbossjs/mongodb#76 (agbossjs/agboss#1017): an error of a single-command write after the server
- * APPLIED it is `StoreOutcomeUnknownError` in every MongoDB store — a pause, a fenced effect's
+ * APPLIED it is `StoreError.OutcomeUnknown` in every MongoDB store — a pause, a fenced effect's
  * sweep, an outbound call, a checkpoint, a record, a queue, a limit, a tree, a mesh request — as it
  * is in the lease store, SQLite and PostgreSQL. The fault is the server's own `failCommand` fail
  * point (the write executes, its reply is a write concern error): the fault-injecting client. Every
@@ -8,15 +8,9 @@
  * written" would be a lie; and a read, or a write of a transaction, is never unknown.
  */
 import { effectKeyForTesting } from "@agboss/core/testing/contracts";
-import {
-  A2ATaskState,
-  BudgetScope,
-  ExecutionRecordStatus,
-  StoreClock,
-  StoreTimeSource,
-  FencedEffectSettings,
-} from "@agboss/core";
-import { StoreOutcomeSource, StoreOutcomeUnknownError } from "@agboss/core/stores";
+import { BudgetScope, ExecutionRecordStatus, StoreClock, StoreTimeSource } from "@agboss/core";
+import { A2ATaskState, isStoreOutcomeUnknown, StoreError } from "@agboss/core/stores";
+import { StoreOutcomeSource } from "@agboss/core/stores";
 import { VirtualClock } from "@agboss/core/testing";
 import { seconds, usd } from "@agboss/core/units";
 import { emptyCheckpoint } from "@langchain/langgraph-checkpoint";
@@ -110,7 +104,7 @@ const count = (collection: string, filter: Document = {}): Promise<number> =>
   live().db.collection(collection).countDocuments(filter);
 
 const clock = new VirtualClock();
-const application = new TestApplicationContext({}, "instance-1");
+const application = new TestApplicationContext("instance-1");
 const ids = new CountingIdGenerator();
 const storeClock = new StoreClock(StoreTimeSource.Database, { now: () => new Date() });
 
@@ -148,28 +142,38 @@ interface WriteCase {
   readonly applied?: () => Promise<boolean>;
 }
 
+/** The claim of a mesh request by an attempt (#1319c). */
+const claim = (attemptId: string, createdAt: string) => ({
+  tool: "charge",
+  requestHash: `sha256:${"ab".repeat(32)}`,
+  createdAt,
+  expiresAt: "2026-02-05T09:00:00.000Z",
+  attemptId,
+  lockedUntil: "2026-01-05T09:00:30.000Z",
+});
+
 const CASES: readonly WriteCase[] = [
   {
     name: "mesh request: saveIfAbsent",
-    write: () => mesh().saveIfAbsent({ ...MESH, createdAt: BEFORE.toISOString() }),
+    write: () => mesh().saveIfAbsent({ ...MESH, ...claim("a-1", BEFORE.toISOString()) }),
     applied: async () => (await count(Collections.MeshRequests)) === 1,
   },
   {
     name: "mesh request: saveResponse",
-    setup: () => mesh().saveIfAbsent({ ...MESH, createdAt: BEFORE.toISOString() }),
-    write: () => mesh().saveResponse(MESH, { ok: true }),
+    setup: () => mesh().saveIfAbsent({ ...MESH, ...claim("a-1", BEFORE.toISOString()) }),
+    write: () => mesh().saveResponse(MESH, "a-1", { ok: true }),
     applied: async () => (await count(Collections.MeshRequests, { response: { $ne: null } })) === 1,
   },
   {
     name: "mesh request: deleteByKey",
-    setup: () => mesh().saveIfAbsent({ ...MESH, createdAt: BEFORE.toISOString() }),
-    write: () => mesh().deleteByKey(MESH),
+    setup: () => mesh().saveIfAbsent({ ...MESH, ...claim("a-1", BEFORE.toISOString()) }),
+    write: () => mesh().deleteByKey(MESH, "a-1"),
     applied: async () => (await count(Collections.MeshRequests)) === 0,
   },
   {
-    name: "mesh request: deleteByCreatedAtBefore",
-    setup: () => mesh().saveIfAbsent({ ...MESH, createdAt: "2020-01-01T00:00:00.000Z" }),
-    write: () => mesh().deleteByCreatedAtBefore(BEFORE),
+    name: "mesh request: deleteExpired",
+    setup: () => mesh().saveIfAbsent({ ...MESH, ...claim("a-1", "2020-01-01T00:00:00.000Z") }),
+    write: () => mesh().deleteExpired(BEFORE),
     applied: async () => (await count(Collections.MeshRequests)) === 0,
   },
   {
@@ -242,18 +246,6 @@ const CASES: readonly WriteCase[] = [
     applied: async () => (await count(Collections.Sequences)) === 1,
   },
   {
-    name: "pause: decideByTenantIdAndPauseId",
-    setup: () => pauses().findOrCreateByStepKey(pauseOf("p1")),
-    write: () =>
-      pauses().decideByTenantIdAndPauseId(
-        "default",
-        "p1",
-        { decision: { approved: true }, answeredBy: "manager-17" },
-        BEFORE,
-      ),
-    applied: async () => (await count(Collections.Pauses, { status: "taken" })) === 1,
-  },
-  {
     name: "pause: markTakenByTenantIdAndPauseId",
     write: () => pauses().markTakenByTenantIdAndPauseId("default", "p1"),
   },
@@ -268,17 +260,12 @@ const CASES: readonly WriteCase[] = [
     applied: async () => (await count(Collections.Sequences)) === 1,
   },
   {
-    name: "outbound call: deleteByEndedAtBefore",
-    write: () => calls().deleteByEndedAtBefore(BEFORE),
+    name: "outbound call: deleteExpired",
+    write: () => calls().deleteExpired(BEFORE),
   },
   {
-    name: "fenced effect: deleteByStoredAtBefore",
-    write: () =>
-      new MongoFencedEffectRepository(
-        live(),
-        storeClock,
-        new FencedEffectSettings(),
-      ).deleteByStoredAtBefore(BEFORE),
+    name: "fenced effect: deleteExpired",
+    write: () => new MongoFencedEffectRepository(live(), storeClock).deleteExpired(BEFORE),
   },
   {
     name: "execution record: createThread",
@@ -291,27 +278,41 @@ const CASES: readonly WriteCase[] = [
     applied: async () => (await count(Collections.Threads)) === 1,
   },
   {
-    name: "cost ledger: saveMaxSpend",
+    name: "cost ledger: saveLimit",
     write: () =>
-      new MongoCostLedgerRepository(live()).saveMaxSpend(
+      new MongoCostLedgerRepository(live()).saveLimit(
         { budget: "b", scope: BudgetScope.Tenant, key: "default" },
-        usd(5),
+        { maxSpend: usd(5) },
       ),
     applied: async () => (await count(Collections.CostMaxSpend)) === 1,
   },
   {
-    name: "audit log: deleteByOccurredAtBefore",
-    write: () => new MongoExecutionAuditLogRepository(live()).deleteByOccurredAtBefore(BEFORE),
+    name: "audit log: deleteExpired",
+    // the sweep asks only about trees that have events older than the cutoff: one of an ended tree
+    setup: () =>
+      live()
+        .db.collection<{
+          _id: string;
+          tenantId: string;
+          rootExecutionId: string;
+          occurredAt: Date;
+        }>(Collections.ExecutionAuditLog)
+        .insertOne({ _id: "event-76", ...TREE, occurredAt: new Date("2020-01-01T00:00:00.000Z") }),
+    write: () =>
+      new MongoExecutionAuditLogRepository(live()).deleteExpired(BEFORE, () =>
+        Promise.resolve(true),
+      ),
   },
   {
-    name: "history: deleteByEndedAtBefore",
-    write: () => new MongoExecutionHistoryRepository(live()).deleteByEndedAtBefore(BEFORE),
+    name: "history: deleteExpired",
+    write: () => new MongoExecutionHistoryRepository(live()).deleteExpired(BEFORE),
   },
   {
-    name: "a2a task: deleteTerminalByStatusAtBefore (a finished task is due: the sweep's first delete)",
+    name: "a2a task: deleteExpired (a finished task is due: the sweep's first delete)",
     setup: async () => {
       const task = {
-        ...{ tenantId: "default", taskId: "t-1", ownerId: "alice", contextId: "ctx-1" },
+        ...{ endpoint: "orders", tenantId: "default", taskId: "t-1", ownerId: "alice" },
+        contextId: "ctx-1",
         ...{ skill: "order-workflow-start", acceptedAt: new Date("2026-01-05T09:00:00.000Z") },
         ...{ messageId: "m-1", requestHash: "h-1" },
       };
@@ -327,7 +328,7 @@ const CASES: readonly WriteCase[] = [
         new Date("2026-01-05T09:01:00.000Z"),
       );
     },
-    write: () => new MongoA2ATaskRepository(live()).deleteTerminalByStatusAtBefore(BEFORE),
+    write: () => new MongoA2ATaskRepository(live()).deleteExpired(new Map([["orders", BEFORE]])),
     applied: async () => (await count(Collections.A2ATasks)) === 0,
   },
   {
@@ -343,12 +344,12 @@ describe("agbossjs/mongodb#76: a single-command write answered with an error aft
 
     const failure: unknown = await one.write().catch((error: unknown) => error);
 
-    expect(failure).toBeInstanceOf(StoreOutcomeUnknownError);
+    expect(failure).toBeInstanceOf(StoreError.OutcomeUnknown);
     expect(failure).toMatchObject({
       code: "store.outcome-unknown",
       source: StoreOutcomeSource.Transport,
     });
-    expect((failure as StoreOutcomeUnknownError).cause).toBeInstanceOf(MongoWriteConcernError);
+    expect((failure as StoreError.OutcomeUnknown).cause).toBeInstanceOf(MongoWriteConcernError);
     if (one.applied !== undefined) {
       await admin().db("admin").command({ configureFailPoint: "failCommand", mode: "off" });
       expect(await one.applied()).toBe(true);
@@ -383,7 +384,7 @@ describe("agbossjs/mongodb#76: the seam reads every write method of a collection
 
     const failure: unknown = await write().catch((error: unknown) => error);
 
-    expect(failure).toBeInstanceOf(StoreOutcomeUnknownError);
+    expect(failure).toBeInstanceOf(StoreError.OutcomeUnknown);
   });
 
   it("a duplicate key of a bulk write is the server's answer for one operation: known, as it is", async () => {
@@ -394,7 +395,7 @@ describe("agbossjs/mongodb#76: the seam reads every write method of a collection
       .catch((error: unknown) => error);
 
     expect(failure).toBeInstanceOf(MongoBulkWriteError);
-    expect(failure).not.toBeInstanceOf(StoreOutcomeUnknownError);
+    expect(isStoreOutcomeUnknown(failure)).toBe(false);
   });
 
   it("a read is never unknown", async () => {
@@ -434,7 +435,7 @@ describe("agbossjs/mongodb#76: the seam reads every write method of a collection
       .updateMany({}, { $set: { u: 7 } })
       .catch((error: unknown) => error);
 
-    expect(failure).toBeInstanceOf(StoreOutcomeUnknownError);
+    expect(failure).toBeInstanceOf(StoreError.OutcomeUnknown);
     expect(failure).toMatchObject({ cause: { code: 11000 } });
     expect(await many.countDocuments({ u: 7 })).toBe(1);
   });
@@ -477,7 +478,7 @@ describe("agbossjs/mongodb#76: the seam reads every write method of a collection
       };
       error.err = concern;
 
-      expect(writeErrorOf("coll.bulkWrite", error)).toBeInstanceOf(StoreOutcomeUnknownError);
+      expect(writeErrorOf("coll.bulkWrite", error)).toBeInstanceOf(StoreError.OutcomeUnknown);
     });
   });
 

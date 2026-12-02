@@ -1,21 +1,20 @@
 /**
  * agbossjs/agboss#1166 (#1121, #906 D4-b): every other read of a stored text that is no JSON is the
- * coded `StoredNamesUnreadableError` (`code: "stored.unreadable"`, the record, the ids of its row)
+ * coded `StoreError.UnreadableRecord` (`code: "store.unreadable-record"`, the record, the ids of its row)
  * and quotes no stored text — not in the message, the stack or the cause. A site that goes back to a
  * bare `JSON.parse` fails its case: the parser's `SyntaxError` quotes the secret and has no code.
  * The documents are given to the stores' readers as a database would give them; no server is asked.
  */
 import { inspect } from "node:util";
 import { effectKeyForTesting } from "@agboss/core/testing/contracts";
-import { StoredNamesUnreadableError } from "@agboss/core/stores";
 import { describe, expect, it } from "vitest";
-import { fillPauseChannels } from "../../src/connection/pause-channels.js";
 import { directMessageOf } from "../../src/stores/a2a-direct-messages/a2a-direct-message-documents.js";
 import { messageOf, taskOf } from "../../src/stores/a2a-tasks/a2a-task-documents.js";
 import { auditEventOf } from "../../src/stores/audit-log/audit-event-documents.js";
 import { replayOf } from "../../src/stores/fenced-effects/result-documents.js";
 import { MongoExecutionTreeRepository } from "../../src/stores/mongo-execution-tree.repository.js";
 import { MongoMeshRequestRepository } from "../../src/stores/mongo-mesh-request.repository.js";
+import { StoreError } from "@agboss/core/stores";
 
 const SECRET = "ssn-078-05-1166";
 const TEXTS = [
@@ -38,8 +37,8 @@ async function thrownBy(read: () => unknown): Promise<unknown> {
 
 async function refused(read: () => unknown, record: string, ids: string): Promise<void> {
   const error = await thrownBy(read);
-  expect(error).toBeInstanceOf(StoredNamesUnreadableError);
-  expect(error).toMatchObject({ code: "stored.unreadable", record, ids });
+  expect(error).toBeInstanceOf(StoreError.UnreadableRecord);
+  expect(error).toMatchObject({ code: "store.unreadable-record", record, ids });
   if (!(error instanceof Error)) throw new TypeError("no error");
   expect(error.cause).toBeInstanceOf(SyntaxError);
   const shown = inspect(error, { depth: 12 });
@@ -55,6 +54,7 @@ const connectionOf = (document: unknown) => ({
 describe.each(TEXTS)("a stored text that is not JSON: %#", (text) => {
   it("an a2a task's status, and an a2a message's reply", async () => {
     const task = {
+      endpoint: "orders",
       tenantId: "default",
       taskId: "task-1",
       ownerId: "",
@@ -67,6 +67,7 @@ describe.each(TEXTS)("a stored text that is not JSON: %#", (text) => {
       statusAt: date,
     };
     const message = {
+      endpoint: "orders",
       tenantId: "default",
       ownerId: "",
       messageId: "message-1",
@@ -82,6 +83,7 @@ describe.each(TEXTS)("a stored text that is not JSON: %#", (text) => {
 
   it("an a2a direct message's reply", async () => {
     const document = {
+      endpoint: "orders",
       tenantId: "default",
       ownerId: "",
       messageId: "message-1",
@@ -141,7 +143,12 @@ describe.each(TEXTS)("a stored text that is not JSON: %#", (text) => {
       tenantId: "default",
       peer: "peer-1",
       idempotencyKey: "key-1",
+      tool: "charge",
+      requestHash: "h",
       createdAt: date,
+      expiresAt: date,
+      attemptId: "a-1",
+      lockedUntil: date,
       response: text,
     };
     const mesh = new MongoMeshRequestRepository(connectionOf(document) as never);
@@ -151,17 +158,5 @@ describe.each(TEXTS)("a stored text that is not JSON: %#", (text) => {
       "mesh request response",
       "peer peer-1, idempotencyKey key-1",
     );
-  });
-
-  it("a pause whose channel the migration fills from its record", async () => {
-    const cursor = {
-      async *[Symbol.asyncIterator]() {
-        await Promise.resolve();
-        yield { _id: "p1", record: text };
-      },
-    };
-    const db = { collection: () => ({ find: () => cursor, updateOne: () => Promise.resolve() }) };
-
-    await refused(() => fillPauseChannels(db as never), "pause", "");
   });
 });

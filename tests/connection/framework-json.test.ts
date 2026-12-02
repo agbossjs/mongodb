@@ -2,14 +2,7 @@
  * agbossjs/agboss#1213: the framework's JSON records a store keeps — a pause read back by the core,
  * a paused run whose non-finite numbers JSON cannot hold are tagged and restored.
  */
-import {
-  PauseAnswerer,
-  PauseKind,
-  PauseStatus,
-  type PausedExecution,
-  type PauseRecord,
-} from "@agboss/core";
-import { StoredNamesUnreadableError } from "@agboss/core/stores";
+import { type PausedExecution, type PauseRecord } from "@agboss/core";
 import { describe, expect, it } from "vitest";
 import {
   pauseAnswerOfJson,
@@ -17,37 +10,20 @@ import {
   pausedRunOfJson,
   pauseRecordOf,
 } from "../../src/stores/framework-json.js";
-import { oldAnswerLogEntry, oldPausedRun } from "../stores/pause-names-0.1.0.fixtures.js";
+import { answerOf } from "../support/pause-answers.js";
+import { pauseOf } from "../support/pauses.js";
+import { pausedRunOf } from "../support/paused-run.js";
+import { StoreError } from "@agboss/core/stores";
 
 // read in a test, not at the import: a mutant of the reading that fails here must fail a test, which kills it,
 // not the import of the file, which Stryker leaves out of the score (agbossjs/mongodb#103)
-const base = (): PausedExecution["run"] => pausedRunOfJson(JSON.stringify(oldPausedRun));
+const base = (): PausedExecution["run"] => pausedRunOfJson(pausedRunJsonOf(pausedRunOf()));
 const run = (extra: Partial<PausedExecution["run"]>): PausedExecution["run"] => ({
   ...base(),
   ...extra,
 });
 
-const pause: PauseRecord = {
-  pauseId: "pause-1",
-  tenantId: "default",
-  threadId: "thread-1",
-  rootExecutionId: "run-1",
-  executionId: "run-1",
-  workflow: "order-workflow",
-  stepKey: "step-1",
-  nodeId: "clerk-agent",
-  visitNumber: 1,
-  itemIndex: undefined,
-  copyNumber: 1,
-  kind: PauseKind.Approval,
-  step: "clerk-agent",
-  channel: "refund-approval-channel",
-  answerer: PauseAnswerer.Channel,
-  ask: { callId: "call-1", tool: "charge", arguments: { text: "10 USD" }, summary: "charge" },
-  status: PauseStatus.Pending,
-  isSent: false,
-  askedAt: "2026-01-05T09:00:00.000Z",
-};
+const pause: PauseRecord = pauseOf("pause-1", "step-1");
 
 describe("pauseRecordOf", () => {
   it("reads the record a document keeps, whole", () => {
@@ -89,14 +65,16 @@ describe("a paused run's non-finite numbers", () => {
 
 describe("the records a store keeps as JSON are read whole by the core", () => {
   it("a pause's log entry is read from its JSON", () => {
-    const answer = pauseAnswerOfJson(JSON.stringify(oldAnswerLogEntry), { executionId: "run-1" });
+    const answer = pauseAnswerOfJson(JSON.stringify(answerOf("manager-17")), {
+      executionId: "child-7",
+    });
 
-    expect(answer).toMatchObject({ executionId: "run-1", answeredBy: "manager-17" });
+    expect(answer).toMatchObject({ executionId: "child-7", actor: { id: "manager-17" } });
   });
 
   it("a log entry that is not JSON is unreadable: it names what it is and the ids, never the text", () => {
     expect(() => pauseAnswerOfJson("{not json", { executionId: "run-9" })).toThrow(
-      StoredNamesUnreadableError,
+      StoreError.UnreadableRecord,
     );
     expect(() => pauseAnswerOfJson("{not json", { executionId: "run-9" })).toThrow(/pause answer/);
     expect(() => pauseAnswerOfJson("{not json", { executionId: "run-9" })).toThrow(/run-9/);
@@ -104,7 +82,7 @@ describe("the records a store keeps as JSON are read whole by the core", () => {
 
   it("a paused run that is not JSON is unreadable: it names what it is and the ids", () => {
     expect(() => pausedRunOfJson("{not json", { threadId: "thread-9", runId: "run-9" })).toThrow(
-      StoredNamesUnreadableError,
+      StoreError.UnreadableRecord,
     );
     expect(() => pausedRunOfJson("{not json", { threadId: "thread-9" })).toThrow(/paused run/);
     expect(() => pausedRunOfJson("{not json", { threadId: "thread-9" })).toThrow(/thread-9/);

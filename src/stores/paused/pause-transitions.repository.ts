@@ -1,30 +1,26 @@
+import { PauseStatus, type PauseCancellation, type PauseRecord } from "@agboss/core";
 import {
-  PauseResolution,
-  PauseStatus,
-  type PauseAnswer,
-  type PauseCancellation,
-  type PauseRecord,
-} from "@agboss/core";
-import type {
-  PauseExpiry,
-  PauseDeadlineChange,
-  PauseNoticeFacts,
-  PauseNoticeKind,
-  PauseRecipients,
-  PauseReplacement,
-  PauseUntakenResolution,
-} from "@agboss/core/stores";
-import { MongoPauseBase } from "./pause-base.js";
-import {
+  assertValidInstant,
   cancelChange,
   closeUntakenChange,
+  decideChange,
   expireChange,
-  extendChange,
   remindChange,
   resolveChange,
-} from "./pause-changes.js";
-import { findOrCreatePause, pauseIdOf, pauseOfDocument, fieldsOf } from "./pause-documents.js";
-import { markSentChange } from "./pause-marks.js";
+  timeoutChange,
+  type PauseAnswer,
+  type PauseExpiry,
+  type PauseNoticeFacts,
+  type PauseNoticeKind,
+  type PauseReassignmentChange,
+  type PauseRecipients,
+  type PauseSeen,
+  type PauseTimeoutChange,
+  type PauseUntakenResolution,
+} from "@agboss/core/stores";
+import { MongoPauseBase } from "./pause-base.js";
+import { findOrCreatePause, pauseIdOf, pauseOfDocument } from "./pause-documents.js";
+import { markSentIn } from "./pause-sent.js";
 import { noticeOnceIn } from "./pause-once.js";
 import { reassignIn, type PauseParts } from "./pause-reassign.js";
 
@@ -68,26 +64,9 @@ export abstract class MongoPauseTransitions extends MongoPauseBase {
     tenantId: string,
     pauseId: string,
     recipients: PauseRecipients,
+    externalRef?: string,
   ): Promise<boolean> {
-    return this.connection.inTransaction(async (transaction) => {
-      const { session } = transaction;
-      const found = await this.pauses.findOne({ _id: pauseIdOf(tenantId, pauseId) }, { session });
-      if (found === null) return false;
-      const change = markSentChange(pauseOfDocument(found), recipients);
-      if (!found.isSent) {
-        const sent = { _id: found._id, isSent: false };
-        const marked = await this.pauses.updateOne(
-          sent,
-          { $set: fieldsOf(change.pause) },
-          { session },
-        );
-        // one snapshot with the read: a miss is the driver's conflict, so this fails closed (a test
-        // makes it miss: pause-sent-mark.test.ts)
-        if (marked.matchedCount !== 1) throw new Error("the sent mark matched no pause");
-        await this.appendNotices(transaction, change.pause, change.notices);
-      }
-      return change.pause.status === PauseStatus.Pending;
-    });
+    return markSentIn(this.#parts(), { tenantId, pauseId }, recipients, externalRef);
   }
 
   resolveByTenantIdAndPauseId(
@@ -96,30 +75,29 @@ export abstract class MongoPauseTransitions extends MongoPauseBase {
     answer: PauseAnswer,
     at: Date,
     recipients: PauseRecipients,
+    seen?: PauseSeen,
   ): Promise<PauseRecord | undefined> {
-    return this.change(tenantId, pauseId, this.guards.open(at), (before) =>
-      resolveChange(before, answer, at, recipients),
+    return this.change(tenantId, pauseId, at, this.guards.open(at), (before) =>
+      resolveChange(before, answer, at, recipients, seen),
     );
   }
 
-  /** Its channel decided at once: `Pending → Taken`, no notice (the pause was never sent). */
+  /**
+   * Its channel decided at once: `Pending → Taken`, no notice (the pause was never sent) — only
+   * while the deadline is after `at` (the guard) and the pause is still the one the channel was sent
+   * (`seen`, compared over the record read in the same transaction as the write).
+   */
   async decideByTenantIdAndPauseId(
     tenantId: string,
     pauseId: string,
     answer: PauseAnswer,
     at: Date,
+    seen: PauseSeen,
   ): Promise<boolean> {
-    const closing = JSON.stringify({
-      status: PauseStatus.Taken,
-      resolution: PauseResolution.Decided,
-      resolvedAt: at.toISOString(),
-      answer,
-    });
-    const decided = await this.pauses.updateOne(
-      { _id: pauseIdOf(tenantId, pauseId), status: PauseStatus.Pending },
-      { $set: { status: PauseStatus.Taken, resolvedAt: at, closing } },
+    const decided = await this.change(tenantId, pauseId, at, this.guards.open(at), (before) =>
+      decideChange(before, answer, at, seen),
     );
-    return decided.matchedCount === 1;
+    return decided !== undefined;
   }
 
   cancelByTenantIdAndPauseId(
@@ -129,7 +107,7 @@ export abstract class MongoPauseTransitions extends MongoPauseBase {
     at: Date,
     recipients: PauseRecipients,
   ): Promise<PauseRecord | undefined> {
-    return this.change(tenantId, pauseId, this.guards.inStatus(PauseStatus.Pending), (before) =>
+    return this.change(tenantId, pauseId, at, this.guards.inStatus(PauseStatus.Pending), (before) =>
       cancelChange(before, resolution, at, recipients),
     );
   }
@@ -141,7 +119,7 @@ export abstract class MongoPauseTransitions extends MongoPauseBase {
     at: Date,
     recipients: PauseRecipients,
   ): Promise<PauseRecord | undefined> {
-    return this.change(tenantId, pauseId, this.guards.due(at), (before) =>
+    return this.change(tenantId, pauseId, at, this.guards.due(at), (before) =>
       expireChange(before, expiry, at, recipients),
     );
   }
@@ -153,31 +131,45 @@ export abstract class MongoPauseTransitions extends MongoPauseBase {
     at: Date,
     recipients: PauseRecipients,
   ): Promise<PauseRecord | undefined> {
-    return this.change(tenantId, pauseId, this.guards.inStatus(PauseStatus.Resolved), (before) =>
-      closeUntakenChange(before, resolution, at, recipients),
+    return this.change(
+      tenantId,
+      pauseId,
+      at,
+      this.guards.inStatus(PauseStatus.Resolved),
+      (before) => closeUntakenChange(before, resolution, at, recipients),
     );
   }
 
-  extendByTenantIdAndPauseId(
+  /**
+   * The deadline changed (`app.setPauseTimeout`, #1307): later, earlier, set or taken away — one
+   * transaction. The filter decides that the pause is pending and open at `at` and that its stored
+   * deadline is still `change.previousExpiresAt` (absent: none); the plan decides the pause as seen,
+   * the new deadline after `at` or none, the record's cap and its `maxExtensions` count.
+   */
+  async changeTimeoutByTenantIdAndPauseId(
     tenantId: string,
     pauseId: string,
-    change: PauseDeadlineChange,
+    change: PauseTimeoutChange,
     at: Date,
     recipients: PauseRecipients,
   ): Promise<PauseRecord | undefined> {
-    const dates = {
-      previous: new Date(change.previousExpiresAt),
-      next: new Date(change.expiresAt),
-    };
-    return this.change(tenantId, pauseId, this.guards.extendable(at, dates), (before) =>
-      extendChange(before, change, at, recipients),
+    // refused before the read, whether or not the pause exists
+    assertValidInstant(change.expiresAt, "expiresAt");
+    assertValidInstant(change.remindAt, "remindAt");
+    assertValidInstant(change.previousExpiresAt, "previousExpiresAt");
+    return await this.change(
+      tenantId,
+      pauseId,
+      at,
+      this.guards.changeable(at, change.previousExpiresAt),
+      (before) => timeoutChange(before, change, at, recipients),
     );
   }
 
   reassignByTenantIdAndPauseId(
     tenantId: string,
     pauseId: string,
-    replacement: PauseReplacement,
+    replacement: PauseReassignmentChange,
     at: Date,
     recipients: PauseRecipients,
   ): Promise<PauseRecord | undefined> {
@@ -200,8 +192,12 @@ export abstract class MongoPauseTransitions extends MongoPauseBase {
     at: Date,
     recipients: PauseRecipients,
   ): Promise<boolean> {
-    const reminded = await this.change(tenantId, pauseId, this.guards.remindable(at), (before) =>
-      remindChange(before, at, recipients),
+    const reminded = await this.change(
+      tenantId,
+      pauseId,
+      at,
+      this.guards.remindable(at),
+      (before) => remindChange(before, at, recipients),
     );
     return reminded !== undefined;
   }

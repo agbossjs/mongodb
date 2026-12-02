@@ -41,12 +41,46 @@ export interface LeaseDocument {
    * (a seed document when the cancel came before the first `acquire`), read by every fenced write.
    */
   cancelRequestedAt?: Date;
+  /**
+   * The tree's stop mark (agbossjs/agboss#1341b): when it was first requested and how — `stopMode`
+   * only escalates (`immediate` is never lowered), written by one update pipeline (`lease-marks.ts`).
+   */
+  stopRequestedAt?: Date;
+  stopMode?: "after-step" | "immediate";
+  /** The external pause (#1341c): set by `requestPause`, lifted by `unpause`. */
+  isExternallyPaused?: boolean;
+  externalPauseReason?: string;
+  externalPauseMode?: "after-step" | "immediate";
+  /**
+   * The highest token of the tree's root lease an `Immediate` pause fenced (#1341c): `$max`, never
+   * lowered, never cleared — a write at or below it is stale.
+   */
+  fencedThroughToken?: number;
   /** How many fenced writes of the tree's children locked this document (a write nothing reads). */
   fenceChecks?: number;
 }
 
 /** The token as stored: `token`, else a 0.1.0 document's `leaseEpoch` (an aggregation expression). */
 export const STORED_TOKEN = { $ifNull: ["$token", "$leaseEpoch"] };
+
+/**
+ * The fence after a reclaim whose new token is `token` (#1341c): while the tree is paused `Immediate`
+ * from outside, the reclaimed lease inherits the fence — no token above it is handed out, so the
+ * root's write on the reclaimed token is refused like any other — and the fence only rises (`$max`);
+ * under an `AfterStep` pause, after an unpause or with none it stays where it was.
+ */
+export const reclaimedFence = (token: Document): Document => ({
+  $cond: [
+    {
+      $and: [
+        { $eq: [{ $ifNull: ["$isExternallyPaused", false] }, true] },
+        { $eq: ["$externalPauseMode", "immediate"] },
+      ],
+    },
+    { $max: [{ $ifNull: ["$fencedThroughToken", 0] }, token] },
+    "$fencedThroughToken",
+  ],
+});
 
 /** The stage that ends every pipeline writing a lease: a 0.1.0 document's names dropped. */
 export const DROP_OLD_NAMES = { $unset: ["leaseEpoch", "previousEpoch"] };
@@ -55,7 +89,7 @@ export const DROP_OLD_NAMES = { $unset: ["leaseEpoch", "previousEpoch"] };
 export const TokenFields = z
   .object({ token: z.number().int().optional(), leaseEpoch: z.number().int().optional() })
   .refine((stored) => stored.token !== undefined || stored.leaseEpoch !== undefined, {
-    message: "a lease document has a token (or a 0.1.0 leaseEpoch)",
+    error: "a lease document has a token (or a 0.1.0 leaseEpoch)",
   });
 
 /**

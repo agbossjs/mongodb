@@ -1,13 +1,7 @@
-import {
-  ApplicationContext,
-  Clock,
-  EnvironmentField,
-  Injectable,
-  type OnDestroy,
-  type OnInit,
-} from "@agboss/core";
-import { SchemaSetup } from "@agboss/core/stores";
-import { assertDriverInternals, closeClientBounded } from "./close-bounded.js";
+import { Clock, Injectable, type OnDestroy, type OnInit } from "@agboss/core";
+import type { OnAbandon } from "@agboss/core/stores";
+import { DATABASE_SETTINGS, SchemaSetup, type ResolvedSettings } from "@agboss/core/stores";
+import { assertDriverInternals, closeClientBounded, dropSockets } from "./close-bounded.js";
 import {
   MongoClient,
   type ClientSession,
@@ -16,6 +10,7 @@ import {
   type TransactionOptions,
 } from "mongodb";
 import { MongoSettingsError } from "../errors.js";
+import { settingsOfResolved } from "./driver-settings.js";
 import {
   concernProblemsOf,
   enforcementProblemsOf,
@@ -26,6 +21,7 @@ import {
 } from "./concerns.js";
 import { supportedTopologyOf, topologyOf, type MongoTopology } from "./deployment.js";
 import { classifiedDb } from "./classified-db.js";
+import { requiredTransaction } from "./ambient.js";
 import { commitErrorOf } from "./outcome.js";
 import { sleepOn } from "./live-leases.js";
 import { checkSchema, migrateAtStart } from "./schema-version.js";
@@ -33,7 +29,6 @@ import {
   checkedWatchLivenessOf,
   databaseOfUrl,
   DEFAULT_DATABASE,
-  settingsOfEnvironment,
   type MongoConnectionSettings,
 } from "./settings.js";
 import type { MongoTransaction } from "./transaction.js";
@@ -59,37 +54,44 @@ function clientOf(url: string, options?: MongoClientOptions): MongoClient {
 }
 
 /**
- * The MongoDB deployment of one application instance: one `MongoClient` on the environment's
- * `mongodbUrl`, shared by every MongoDB store the application lists. Its client always writes with
+ * The settings of a connection: the resolved settings of the application's `@DatabaseStorage` of
+ * `MongoDriver` (agbossjs/agboss#1321), else the settings object a script or a test gave. An
+ * application with no MongoDB storage and no object is `MongoSettingsError`: the environment is no
+ * source of the connection any more (agbossjs/agboss#1324).
+ */
+function settingsOf(
+  source: MongoConnectionSettings | ResolvedSettings | undefined,
+): MongoConnectionSettings {
+  if (source === undefined)
+    throw new MongoSettingsError({
+      message:
+        "the MongoDB stores need the application's @DatabaseStorage({ driver: MongoDriver({ url: secret(…) }) }) — the database they open",
+    });
+  if ("kind" in source) return settingsOfResolved(source);
+  return source;
+}
+
+/**
+ * The MongoDB deployment of one application instance: one `MongoClient` on the `url` of the
+ * application's `@DatabaseStorage({ driver: MongoDriver({ url }) })`, shared by every MongoDB store
+ * the application lists. Its client always writes with
  * `w=majority` on the journal and reads at `majority` from the primary; a URL that asks for less
  * fails with `MongoDurabilityError` when the connection is built. At `onInit` it requires a
  * replica set (or a sharded cluster): a standalone `mongod` fails with `MongoDeploymentError`;
  * then it checks the schema (`SchemaSetup.Check`, the default: `MongoSchemaMissingError`,
  * `MongoSchemaTooNewError`), or migrates it first (`SchemaSetup.MigrateOnStart`). A failed start
  * closes the client. At `onDestroy`, after its stores, it closes the client. Created
- * by the container (`deps: [ApplicationContext]`) or by a script or a test from its settings
+ * by the container (`deps: [DATABASE_SETTINGS, Clock]`) or by a script or a test from its settings
  * (`new MongoConnection({ url })`). The DI token the MongoDB stores will name in their `deps`.
  */
-@Injectable({
-  deps: [ApplicationContext, Clock],
-  // checked at the application's assembly (agbossjs/agboss#511): a contract without mongodbUrl
-  // fails with [environment.missing-field] before anything starts
-  environmentFields: {
-    mongodbUrl: EnvironmentField.secret(),
-    mongodbDatabase: EnvironmentField.text({ optional: true }),
-    mongodbTransactionReadConcern: EnvironmentField.text({ optional: true }),
-    mongodbWatchLivenessSeconds: EnvironmentField.integer({ optional: true }),
-    mongodbSchemaSetup: EnvironmentField.text({ optional: true }),
-    mongodbAllowLiveLeases: EnvironmentField.flag({ optional: true }),
-  },
-})
-export class MongoConnection implements OnInit, OnDestroy {
+@Injectable({ deps: [DATABASE_SETTINGS, Clock] })
+export class MongoConnection implements OnInit, OnDestroy, OnAbandon {
   /** The instance's client: every store's operations, every transaction's session. */
   readonly client: MongoClient;
   /**
    * The database the stores' collections are in (`mongodbDatabase`, else the URL's, else `agboss`):
    * a write of its collections outside a transaction reads an error of unknown outcome as
-   * `StoreOutcomeUnknownError` (agbossjs/mongodb#76).
+   * `StoreError.OutcomeUnknown` (agbossjs/mongodb#76).
    */
   readonly db: Db;
   readonly #rawDb: Db;
@@ -102,15 +104,13 @@ export class MongoConnection implements OnInit, OnDestroy {
    *   one closes in order only.
    */
   constructor(
-    source: ApplicationContext | MongoConnectionSettings,
+    source?: MongoConnectionSettings | ResolvedSettings,
     private readonly clock?: Clock,
   ) {
     // a copy: the caller changing its object after this line must not bypass the checks below, nor
     // change what the watch reads later (agbossjs/agboss#1129)
     const settings: MongoConnectionSettings = Object.freeze({
-      ...(source instanceof ApplicationContext
-        ? settingsOfEnvironment(source.environment)
-        : source),
+      ...settingsOf(source),
     });
     checkedWatchLivenessOf(settings.watchLivenessSeconds);
     rememberSettings(this, settings);
@@ -152,6 +152,15 @@ export class MongoConnection implements OnInit, OnDestroy {
     return this.db.admin().command({ hello: 1 });
   }
 
+  /**
+   * The transaction of the `runOnce` the caller is inside of (agbossjs/agboss#1317c): the effect's
+   * business documents are written through it (`{ session }`) and roll back with it on any uncaught
+   * error. `IdempotencyError.OutsideTransaction` outside one.
+   */
+  requireTransaction(): MongoTransaction {
+    return requiredTransaction(this);
+  }
+
   /** One `ping`: every MongoDB store's `ping()`. Rejects when the deployment does not answer. */
   async ping(): Promise<void> {
     await this.db.command({ ping: 1 });
@@ -168,7 +177,7 @@ export class MongoConnection implements OnInit, OnDestroy {
    * - a commit whose reply was lost is sent once more by the driver — the same transaction, which
    *   the server commits once —: after one reset the retry learns the real outcome (agbossjs/agboss#1017);
    *   a commit that fails after it — whatever the error: the driver retries by itself, so the one
-   *   seen may be the retry's after a first attempt that committed — rejects at once with `StoreOutcomeUnknownError` (source
+   *   seen may be the retry's after a first attempt that committed — rejects at once with `StoreError.OutcomeUnknown` (source
    *   `Transport`, `outcome.ts`): the transaction may have committed, the holder hands the tree
    *   over and the next one reads what was left; the work is never run again for it;
    * - any other error (the work's own, a fence's refusal) aborts and is rethrown as it is.
@@ -240,5 +249,13 @@ export class MongoConnection implements OnInit, OnDestroy {
   /** Closes the client when the instance stops (its stores are destroyed first: they depend on it). */
   async onDestroy(): Promise<void> {
     await closeClientBounded(this.client, this.clock);
+  }
+
+  /**
+   * The stop's end passed with `onDestroy` still running (agbossjs/agboss#954, #1432): the client's
+   * sockets are destroyed at once, synchronously, whatever the orderly close still waits on.
+   */
+  onAbandon(): void {
+    dropSockets(this.client);
   }
 }
