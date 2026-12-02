@@ -1,6 +1,6 @@
 # @agboss/mongodb
 
-MongoDB stores for [AGBoss](https://github.com/agbossjs/agboss): several application instances —
+MongoDB stores for [AGBoss](https://github.com/agbossjs/agboss) — HarnessDSL, a typed language for agent harnesses, embedded in TypeScript and compiled to LangGraph. They are what makes its guarantees under failure hold across instances on a real database: several application instances —
 each its own process, no shared disk — share execution trees on one MongoDB **replica set**, with
 the same guarantees as [`@agboss/postgres`](https://github.com/agbossjs/postgres). A pod that dies
 mid-run is taken over by another from its last checkpoint; a zombie that wakes up can no longer
