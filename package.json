@@ -1,6 +1,6 @@
 {
   "name": "@agboss/mongodb",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "MongoDB stores for AGBoss HarnessDSL: its guarantees under failure hold across application instances on one replica set — the same store contracts as PostgreSQL, with w=majority and the server's time.",
   "type": "module",
   "license": "Apache-2.0",
