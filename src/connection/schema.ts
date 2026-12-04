@@ -112,6 +112,12 @@ const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescr
     index("by_status", ascending("status", "seq")),
     index("by_channel", ascending("channel", "status", "seq")),
     index("by_assignee", ascending("assignees", "seq")),
+    // #1492: the channel's due polls, in the order the scan reads them; only a pending pause with a
+    // scheduled poll (`$type: "date"`: a cleared poll is `null`, which `$exists: true` would match)
+    index("by_next_poll", ascending("nextPollAt", "tenantId", "pauseId"), false, {
+      status: "pending",
+      nextPollAt: { $type: "date" },
+    }),
     index("by_external_ref", ascending("externalRef", "seq"), false, {
       externalRef: { $exists: true },
     }),
@@ -125,12 +131,30 @@ const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescr
     index("by_claim", { status: 1, depth: -1, queuedAt: 1 }),
     index("by_tree", ascending("tenantId", "rootExecutionId")),
   ],
+  // #1030: the keyset `(startedMs, tenantId, executionId)` of the history's `query`, each filter on its
+  // own index so a search is one bounded index scan and never a sort in memory; the feedback and the
+  // anomaly filters are partial indexes of the documents that have one; the sweep of #865 walks the
+  // ended documents no mark or feedback protects
   [Collections.ExecutionHistory]: () => [
-    index("by_execution", ascending("executionId", "startedAt")),
-    index("by_thread", ascending("tenantId", "threadId", "startedAt")),
-    index("by_tenant_start", ascending("tenantId", "startedAt", "executionId")),
-    index("by_start", ascending("startedAt", "executionId")),
+    index("by_execution", ascending("executionId", "startedMs")),
+    index("by_thread", ascending("tenantId", "threadId", "startedMs")),
+    index("by_tenant_start", ascending("tenantId", "startedMs", "executionId")),
+    index("by_start", ascending("startedMs", "tenantId", "executionId")),
+    index("by_workflow", ascending("workflow", "startedMs", "tenantId", "executionId")),
+    index("by_route", ascending("route", "startedMs", "tenantId", "executionId")),
+    index("by_status", ascending("status", "startedMs", "tenantId", "executionId")),
+    index("with_feedback", ascending("startedMs", "tenantId", "executionId"), false, {
+      feedbackCount: { $gt: 0 },
+    }),
+    index("with_anomaly", ascending("startedMs", "tenantId", "executionId"), false, {
+      anomalyCount: { $gt: 0 },
+    }),
     index("by_ended_at", ascending("endedAt")),
+    index("compactable", ascending("endedAt", "_id"), false, {
+      payloadCompacted: false,
+      feedbackCount: 0,
+      anomalyCount: 0,
+    }),
   ],
   [Collections.MeshRequests]: () => [index("by_expiry", ascending("expiresAt"))],
   // agbossjs/agboss#824: ListTasks (a caller's tasks, newest status first) and the retention sweep;

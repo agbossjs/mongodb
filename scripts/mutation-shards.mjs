@@ -140,6 +140,19 @@ export const SHARDS = {
     ],
     contracts: ["executionRecord"],
   },
+  // the execution history (agbossjs/agboss#1030, #865): the save that keeps the document's own feedback,
+  // anomalies and first start, the atomic append of feedback and of one anomaly mark per code, the
+  // payload compaction that never strips a document with either (a compare-and-set on its revision), and
+  // the keyset of the filtered query
+  "execution-history": {
+    mutate: [
+      "src/stores/mongo-execution-history.repository.ts",
+      "src/stores/history/history-documents.ts",
+      "src/stores/history/history-search.ts",
+    ],
+    tests: [CONFORMANCE, "tests/stores/execution-history*.test.ts"],
+    contracts: ["executionHistory"],
+  },
   // the execution tree store (agbossjs/mongodb#105, agbossjs/agboss#105): `saveIfAbsentInTree`, one upsert with
   // `$setOnInsert`, is the only guard of every once-only key of a tree: the public `saveIfAbsent` of user code in any
   // execution (a child on any instance, no lease of the root) and the child-failure claim of passes that overlap during
