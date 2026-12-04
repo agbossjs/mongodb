@@ -44,13 +44,50 @@ export const remindableAt = (at: Date): Filter<PauseDocument> => ({
 /** A pause that is still `status`: a cancel, or the closing of an answer no step took. */
 export const inStatus = (status: PauseStatus): Filter<PauseDocument> => ({ status });
 
-/** The five conditions as a store holds them: one place a broken store (a test's) replaces. */
+/**
+ * A pending pause whose poll is due at `at` and unclaimed (or its claim over), open at `at`
+ * (agbossjs/agboss#1492): the filter of `claimPoll`'s one write, so of two looks that read it as due
+ * exactly one claims it. `null` is no date: a pause with no scheduled poll never matches.
+ */
+export const pollDueAt = (at: Date): Filter<PauseDocument> => ({
+  status: PauseStatus.Pending,
+  $and: [
+    { nextPollAt: { $lte: at, $type: "date" } },
+    { $or: [{ pollClaimedUntil: null }, { pollClaimedUntil: { $lte: at } }] },
+    { $or: [{ expiresAt: null }, { expiresAt: { $gt: at } }] },
+  ],
+});
+
+/** A pending pause whose poll claim is `token`'s: only its holder reschedules, releases or resolves. */
+export const claimedBy = (token: string): Filter<PauseDocument> => ({
+  status: PauseStatus.Pending,
+  pollClaimToken: token,
+});
+
+/** A pending pause claimed by `token` and open at `at`: the answer a poll found is written only before the deadline. */
+export const claimedAndOpenAt = (token: string, at: Date): Filter<PauseDocument> => ({
+  status: PauseStatus.Pending,
+  pollClaimToken: token,
+  $or: [{ expiresAt: null }, { expiresAt: { $gt: at } }],
+});
+
+/** A pending pause not yet shifted for the hold epoch `epoch` or a later one (#1458): a lift shifts each once. */
+export const unshiftedFor = (epoch: number): Filter<PauseDocument> => ({
+  status: PauseStatus.Pending,
+  $or: [{ shiftedHoldEpoch: null }, { shiftedHoldEpoch: { $lt: epoch } }],
+});
+
+/** The conditions as a store holds them: one place a broken store (a test's) replaces. */
 export interface PauseGuards {
   open(at: Date): Filter<PauseDocument>;
   due(at: Date): Filter<PauseDocument>;
   changeable(at: Date, previous: Date | undefined): Filter<PauseDocument>;
   remindable(at: Date): Filter<PauseDocument>;
   inStatus(status: PauseStatus): Filter<PauseDocument>;
+  pollDue(at: Date): Filter<PauseDocument>;
+  claimedBy(token: string): Filter<PauseDocument>;
+  claimedAndOpen(token: string, at: Date): Filter<PauseDocument>;
+  unshiftedFor(epoch: number): Filter<PauseDocument>;
 }
 
 export const PAUSE_GUARDS: PauseGuards = {
@@ -59,4 +96,8 @@ export const PAUSE_GUARDS: PauseGuards = {
   changeable: changeableAt,
   remindable: remindableAt,
   inStatus,
+  pollDue: pollDueAt,
+  claimedBy,
+  claimedAndOpen: claimedAndOpenAt,
+  unshiftedFor,
 };

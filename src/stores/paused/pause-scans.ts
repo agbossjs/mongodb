@@ -8,6 +8,7 @@ import {
 import type { ClientSession, Db, Filter } from "mongodb";
 import { Collections } from "../../connection/collections.js";
 import { pauseIdOf, pauseOfDocument, type PauseDocument } from "./pause-documents.js";
+import { pollDueAt } from "./pause-guards.js";
 import { mailboxesOf } from "./pause-mailboxes.js";
 
 /**
@@ -103,7 +104,7 @@ export function tenantFilter(tenantId: string, filter: PauseFilter): Filter<Paus
  * so pauses nobody can move are passed and never read again within one sweep.
  */
 function pastKeyset(
-  field: "expiresAt" | "remindAt" | "askedAt",
+  field: "expiresAt" | "remindAt" | "askedAt" | "nextPollAt",
   after: PauseScanAfter | undefined,
 ): Filter<PauseDocument> {
   if (after === undefined) return {};
@@ -139,6 +140,27 @@ export async function dueBy(
       ...keyset,
     })
     .sort({ [field]: 1, tenantId: 1, pauseId: 1 })
+    .limit(limit)
+    .toArray();
+  return found.map(pauseOfDocument);
+}
+
+/**
+ * The pauses whose poll is due at `at` (agbossjs/agboss#1492): pending, `nextPollAt` a date at or before
+ * `at`, unclaimed or their claim over, open at `at`; in the order `(nextPollAt, tenantId, pauseId)` past the
+ * keyset `after` — the order of the partial index `by_next_poll`, so the scan reads it as it is.
+ */
+export async function dueForPoll(
+  db: Db,
+  at: Date,
+  limit: number,
+  after?: PauseScanAfter,
+): Promise<PauseRecord[]> {
+  assertValidInstant(at, "at");
+  const found = await db
+    .collection<PauseDocument>(Collections.Pauses)
+    .find({ $and: [pollDueAt(at), pastKeyset("nextPollAt", after)] })
+    .sort({ nextPollAt: 1, tenantId: 1, pauseId: 1 })
     .limit(limit)
     .toArray();
   return found.map(pauseOfDocument);

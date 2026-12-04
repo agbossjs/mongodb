@@ -14,6 +14,7 @@ export function markSentIn(
   target: { readonly tenantId: string; readonly pauseId: string },
   recipients: PauseRecipients,
   externalRef: string | undefined,
+  nextPollAt?: Date,
 ): Promise<boolean> {
   const { tenantId, pauseId } = target;
   return parts.connection.inTransaction(async (transaction) => {
@@ -21,7 +22,7 @@ export function markSentIn(
     const found = await parts.pauses.findOne({ _id: pauseIdOf(tenantId, pauseId) }, { session });
     if (found === null) return false;
     const before = pauseOfDocument(found);
-    const change = markSentChange(before, recipients, externalRef);
+    const change = markSentChange(before, recipients, externalRef, nextPollAt);
     if (!found.isSent) {
       const sent = { _id: found._id, isSent: false };
       const marked = await parts.pauses.updateOne(sent, writtenFieldsOf(before, change.pause), {

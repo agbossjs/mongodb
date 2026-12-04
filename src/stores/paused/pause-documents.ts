@@ -1,5 +1,5 @@
 import { PauseStatus, type PauseRecord } from "@agboss/core";
-import { assertPauseInstants, StoreError } from "@agboss/core/stores";
+import { assertPauseInstants, sameInstant, StoreError, withoutPoll } from "@agboss/core/stores";
 import type { ClientSession, Db, UpdateFilter } from "mongodb";
 import { z } from "zod";
 import { Collections } from "../../connection/collections.js";
@@ -49,6 +49,19 @@ export interface PauseDocument {
   /** A replacement's (#946): the id of the pause it replaced, and when it was asked — the re-send scan's index. */
   reassignedFrom?: string;
   askedAt?: Date;
+  /**
+   * The channel's poll (agbossjs/agboss#1492), fields of their own so the due scan's partial index reads
+   * them and a claim is one conditional write: `null` when the pause has none (never missing, and `null`
+   * is no date, so the index holds only a scheduled poll).
+   */
+  nextPollAt: Date | null;
+  pollClaimedUntil: Date | null;
+  pollClaimToken: string | null;
+  pollAttempts: number | null;
+  pollConsecutiveFailures: number | null;
+  lastPolledAt: Date | null;
+  /** The hold epoch the pause was last shifted for at a lift (#1458); `null`: never. */
+  shiftedHoldEpoch: number | null;
   /** How many times `noticeOnce…` wrote: a write to the pause that locks it against the retention's delete. */
   noticeWrites?: number;
 }
@@ -62,11 +75,31 @@ export const listingFieldsOf = (
   ...(pause.channel === undefined ? {} : { channel: pause.channel }),
 });
 
+/**
+ * The text of a pause's `record`: the pause without its poll state, which lives in the document's own
+ * fields (the due scan's index, a claim's compare-and-set) and is laid over the record when read — one
+ * source of each field, never a stale copy in the text.
+ */
+const recordTextOf = (pause: PauseRecord): string => {
+  const { shiftedHoldEpoch: _shifted, ...rest } = withoutPoll(pause);
+  return JSON.stringify(rest);
+};
+
 /** The fields of a document a change of its pause sets. */
 export type PauseFields = Pick<
   PauseDocument,
   "status" | "isSent" | "resolvedAt" | "expiresAt" | "remindAt" | "expiryBound" | "closing"
-> & { reassignedTo: string | null };
+> &
+  Pick<
+    PauseDocument,
+    | "nextPollAt"
+    | "pollClaimedUntil"
+    | "pollClaimToken"
+    | "pollAttempts"
+    | "pollConsecutiveFailures"
+    | "lastPolledAt"
+    | "shiftedHoldEpoch"
+  > & { reassignedTo: string | null };
 
 const Stored = z.object({
   status: z.enum(PauseStatus),
@@ -79,6 +112,13 @@ const Stored = z.object({
   resolvedAt: z.date().nullable().optional(),
   askedAt: z.date().optional(),
   expiryBound: z.string().nullable().optional(),
+  nextPollAt: z.date().nullable().optional(),
+  pollClaimedUntil: z.date().nullable().optional(),
+  pollClaimToken: z.string().nullable().optional(),
+  pollAttempts: z.number().int().nullable().optional(),
+  pollConsecutiveFailures: z.number().int().nullable().optional(),
+  lastPolledAt: z.date().nullable().optional(),
+  shiftedHoldEpoch: z.number().int().nullable().optional(),
 });
 const Ids = z.object({ pauseId: z.string().optional(), rootExecutionId: z.string().optional() });
 
@@ -92,6 +132,21 @@ function deadlinesOf(stored: z.infer<typeof Stored>): readonly (readonly [string
     ["expiresAt", iso(stored.expiresAt)],
     ["remindAt", iso(stored.remindAt)],
     ["expiryBound", stored.expiryBound],
+  ];
+}
+
+/** The poll and hold fields a document keeps beside its record (`null`, or none: the pause has none). */
+function pollFieldsOf(stored: z.infer<typeof Stored>): readonly (readonly [string, unknown])[] {
+  const iso = (date: Date | null | undefined): string | null | undefined =>
+    date instanceof Date ? date.toISOString() : date;
+  return [
+    ["nextPollAt", iso(stored.nextPollAt)],
+    ["pollClaimedUntil", iso(stored.pollClaimedUntil)],
+    ["pollClaimToken", stored.pollClaimToken],
+    ["pollAttempts", stored.pollAttempts],
+    ["pollConsecutiveFailures", stored.pollConsecutiveFailures],
+    ["lastPolledAt", iso(stored.lastPolledAt)],
+    ["shiftedHoldEpoch", stored.shiftedHoldEpoch],
   ];
 }
 
@@ -120,7 +175,7 @@ export function pauseOfDocument(found: unknown): PauseRecord {
     status: stored.status,
     isSent: stored.isSent,
   };
-  for (const [key, value] of deadlinesOf(stored)) {
+  for (const [key, value] of [...deadlinesOf(stored), ...pollFieldsOf(stored)]) {
     if (value === null) Reflect.deleteProperty(record, key);
     else if (value !== undefined) record[key] = value;
   }
@@ -165,6 +220,13 @@ export function fieldsOf(pause: PauseRecord): PauseFields {
     expiryBound: pause.expiryBound ?? null,
     closing: closingOf(pause),
     reassignedTo: pause.reassignedTo ?? null,
+    nextPollAt: pause.nextPollAt ?? null,
+    pollClaimedUntil: pause.pollClaimedUntil ?? null,
+    pollClaimToken: pause.pollClaimToken ?? null,
+    pollAttempts: pause.pollAttempts ?? null,
+    pollConsecutiveFailures: pause.pollConsecutiveFailures ?? null,
+    lastPolledAt: pause.lastPolledAt ?? null,
+    shiftedHoldEpoch: pause.shiftedHoldEpoch ?? null,
   };
 }
 
@@ -182,7 +244,9 @@ export function writtenFieldsOf(
   const isRecordChanged =
     after.trail !== before.trail ||
     after.assignees !== before.assignees ||
-    after.externalRef !== before.externalRef;
+    after.externalRef !== before.externalRef ||
+    // a hold's lift moves the total wait (#1458)
+    !sameInstant(after.maxExpiresAt, before.maxExpiresAt);
   if (!isRecordChanged) return { $set: fieldsOf(after) };
   const { assignees, externalRef } = listingFieldsOf(after);
   // an empty `$unset` is an error before MongoDB 5.0: named only when there is a field to remove
@@ -193,7 +257,7 @@ export function writtenFieldsOf(
   return {
     $set: {
       ...fieldsOf(after),
-      record: JSON.stringify(after),
+      record: recordTextOf(after),
       ...(assignees === undefined ? {} : { assignees }),
       ...(externalRef === undefined ? {} : { externalRef }),
     },
@@ -217,7 +281,7 @@ export async function insertPause(
     pauseId: pause.pauseId,
     seq: await nextSequence(db, Collections.Pauses),
     target: pause.target,
-    record: JSON.stringify(pause),
+    record: recordTextOf(pause),
     ...fieldsOf(pause),
     ...listingFieldsOf(pause),
     ...(pause.reassignedFrom === undefined
@@ -242,7 +306,7 @@ export async function findOrCreatePause(db: Db, pause: PauseRecord): Promise<Pau
     pauseId: pause.pauseId,
     seq: await nextSequence(db, Collections.Pauses),
     target: pause.target,
-    record: JSON.stringify(pause),
+    record: recordTextOf(pause),
     ...fieldsOf(pause),
     ...listingFieldsOf(pause),
   };

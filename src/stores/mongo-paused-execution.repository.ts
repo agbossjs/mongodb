@@ -26,6 +26,7 @@ import {
   assertPauseFilter,
   assertScanLimit,
   dueBy,
+  dueForPoll,
   listingFilter,
   pageOf,
   reassignedUnsentBefore,
@@ -66,6 +67,15 @@ export class MongoPausedExecutionRepository extends MongoPauseTransitions {
   ): Promise<readonly PauseRecord[]> {
     assertScanLimit(limit);
     return dueBy(this.connection.db, "remindAt", at, limit, after);
+  }
+
+  async findDuePolls(
+    at: Date,
+    limit: number,
+    after?: PauseScanAfter,
+  ): Promise<readonly PauseRecord[]> {
+    assertScanLimit(limit);
+    return dueForPoll(this.connection.db, at, limit, after);
   }
 
   async findPendingUnsentReassignedBefore(
