@@ -32,6 +32,7 @@ export {
   MongoDurabilityError,
   MongoLedgerMarkMissingError,
   MongoLiveLeasesError,
+  MongoSchemaIncompatibleError,
   MongoSchemaMissingError,
   MongoSchemaTooNewError,
   MongoSettingsError,
@@ -43,6 +44,7 @@ export {
   type MongoLiveLeasesErrorOptions,
   type MongoSettingsErrorOptions,
   type MongoSchemaMissingErrorOptions,
+  type MongoSchemaIncompatibleErrorOptions,
   type MongoSchemaTooNewErrorOptions,
 } from "./errors.js";
 export { MONGODB_DURABLE_STORES, MONGODB_STORES } from "./stores/bundles.js";

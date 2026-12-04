@@ -187,7 +187,7 @@ the old version to zero, run the Job, then deploy the new version.
 
 ```sh
 npx agboss-mongodb migrate [--database <name>] [--allow-live-leases]   # with MONGODB_URL set in the environment (a Secret in the Job); the database: --database, else MONGODB_DATABASE, else the URL's, else agboss
-# applied 0001_baseline_0_1_1 (agboss) — a second run: nothing to apply: agboss is at version 1
+# applied 0001_baseline_0_1_2 (agboss) — a second run: nothing to apply: agboss is at version 1
 ```
 
 or `migrateMongodb({ url, database?, allowLiveLeases?, signal? })` from a script. `--url <url>` works

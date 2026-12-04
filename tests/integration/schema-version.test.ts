@@ -70,7 +70,7 @@ describe("agbossjs/agboss#891 AC1: the schema's version", () => {
 
     expect(first).toEqual({
       database,
-      applied: [{ version: 1, name: "baseline_0_1_1" }],
+      applied: [{ version: 1, name: "baseline_0_1_2" }],
       version: 1,
     });
     expect(second).toEqual({ database, applied: [], version: 1 });

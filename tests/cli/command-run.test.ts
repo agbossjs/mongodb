@@ -35,7 +35,7 @@ describe("agbossjs/mongodb#99: a run that reaches the server prints what it did"
     expect(firstCode).toBe(ExitCode.Ok);
     expect(first.errors).toEqual([]);
     expect(first.lines).toHaveLength(1);
-    expect(first.lines[0]).toBe(`applied 0001_baseline_0_1_1 (${database})`);
+    expect(first.lines[0]).toBe(`applied 0001_baseline_0_1_2 (${database})`);
     first.lines.forEach((line, index) => {
       expect(line).toMatch(
         new RegExp(
