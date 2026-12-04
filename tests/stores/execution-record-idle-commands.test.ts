@@ -116,14 +116,7 @@ describe("the memory sweep's commands", () => {
         { ...THREAD, runId: { $nin: [null, "run-1"] } },
         { session: SESSION, limit: 1 },
       ],
-      [Collections.ExecutionRecords, "distinct", "_id", THREAD, { session: SESSION }],
       [Collections.ThreadStatusTransitions, "deleteMany", THREAD, { session: SESSION }],
-      [
-        Collections.ExecutionScores,
-        "deleteMany",
-        { recordId: { $in: ["record-1"] } },
-        { session: SESSION },
-      ],
       [
         Collections.PauseAnswers,
         "deleteMany",

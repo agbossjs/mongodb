@@ -1,4 +1,10 @@
-import { ChildPlacement, ExecutionRecordStatus, type QueuedChildExecution } from "@agboss/core";
+import {
+  ChildPlacement,
+  ExecutionRecordStatus,
+  type ChildClaimEligibility,
+  type QueuedChildExecution,
+} from "@agboss/core";
+import type { Filter } from "mongodb";
 import { z } from "zod";
 
 /** The documents of the child queue (#333) and what its aggregation and its reads give. */
@@ -6,7 +12,16 @@ import { z } from "zod";
 /** One queued child: the contract's fields, `_id` its tenant and execution. */
 export interface QueuedDocument extends Omit<
   QueuedChildExecution,
-  "instanceId" | "claimedAt" | "endedAt" | "failure" | "placement" | "excludeInstanceId"
+  | "instanceId"
+  | "claimedAt"
+  | "endedAt"
+  | "failure"
+  | "placement"
+  | "excludeInstanceId"
+  | "buildId"
+  | "snapshotHash"
+  | "buildSequence"
+  | "entryKey"
 > {
   _id: string;
   placement?: ChildPlacement;
@@ -15,6 +30,11 @@ export interface QueuedDocument extends Omit<
   claimedAt?: Date;
   endedAt?: Date;
   failure?: string;
+  /** The build that queued it (agbossjs/agboss#1465): absent on a child queued by an instance with no build. */
+  buildId?: string;
+  snapshotHash?: string;
+  buildSequence?: number;
+  entryKey?: string;
 }
 
 const Stored = z.object({
@@ -34,6 +54,10 @@ const Stored = z.object({
   failure: z.string().optional(),
   placement: z.enum(ChildPlacement).optional(),
   excludeInstanceId: z.string().optional(),
+  buildId: z.string().optional(),
+  snapshotHash: z.string().optional(),
+  buildSequence: z.number().int().optional(),
+  entryKey: z.string().optional(),
 });
 
 /** The queue's depth, as one `$group` gives it (none when no row is queued or running). */
@@ -67,7 +91,53 @@ export const DEPTH = [
 
 /** A document as the contract gives it back. */
 export const childOf = (found: unknown): QueuedChildExecution => {
-  const { instanceId, claimedAt, endedAt, failure, placement, excludeInstanceId, ...child } =
-    Stored.parse(found);
-  return { ...child, instanceId, claimedAt, endedAt, failure, placement, excludeInstanceId };
+  const {
+    instanceId,
+    claimedAt,
+    endedAt,
+    failure,
+    placement,
+    excludeInstanceId,
+    buildId,
+    snapshotHash,
+    buildSequence,
+    entryKey,
+    ...child
+  } = Stored.parse(found);
+  return {
+    ...child,
+    ...{ instanceId, claimedAt, endedAt, failure, placement, excludeInstanceId },
+    ...{ buildId, snapshotHash, buildSequence, entryKey },
+  };
+};
+
+/**
+ * What a claiming build may take (agbossjs/agboss#1465, `mayClaim` of the core): a child with no
+ * `snapshotHash` as before; one that has it only when its rank is at most the claimer's **and** its
+ * `(snapshotHash, entryKey)` is one of the claimer's entries — in the claim's own filter, so of two
+ * builds that read one child as claimable the server decides. A child that names a snapshot but no rank
+ * or no entry matches no clause (fail closed). No eligibility: no filter.
+ */
+export const eligibleFor = (
+  eligibility: ChildClaimEligibility | undefined,
+): Filter<QueuedDocument> => {
+  if (eligibility === undefined) return {};
+  const unfiltered: Filter<QueuedDocument> = { snapshotHash: null as never };
+  if (eligibility.entries.length === 0) return unfiltered;
+  return {
+    $or: [
+      unfiltered,
+      {
+        $and: [
+          { buildSequence: { $lte: eligibility.buildSequence } },
+          {
+            $or: eligibility.entries.map((entry) => ({
+              snapshotHash: entry.snapshotHash,
+              entryKey: entry.entryKey,
+            })),
+          },
+        ],
+      },
+    ],
+  };
 };

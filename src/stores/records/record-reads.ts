@@ -72,39 +72,6 @@ export const recordsByVersion = (
     limit,
   );
 
-/** Answered records without a score, of one prompt version or of all. */
-export async function unscoredRecords(
-  db: Db,
-  workflow: string,
-  promptVersion: string | undefined,
-  limit: number,
-): Promise<Turn[]> {
-  if (limit <= 0) return [];
-  const found = await recordsIn(db)
-    .aggregate([
-      {
-        $match: {
-          workflow: workflow,
-          status: "answered",
-          ...(promptVersion === undefined ? {} : { promptVersion }),
-        },
-      },
-      { $sort: { seq: 1 } },
-      {
-        $lookup: {
-          from: Collections.ExecutionScores,
-          localField: "_id",
-          foreignField: "recordId",
-          as: "scores",
-        },
-      },
-      { $match: { scores: { $size: 0 } } },
-      { $limit: limit },
-    ])
-    .toArray();
-  return recordsOf(found);
-}
-
 /** The newest `limit` original answered records of a workflow, oldest first. */
 export const recentOriginalRecords = (db: Db, workflow: string, limit: number): Promise<Turn[]> =>
   newest(db, { workflow: workflow, replayOf: null, status: "answered" }, limit);

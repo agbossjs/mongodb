@@ -66,11 +66,7 @@ async function deleteRowsOf(
   const { tenantId, threadId } = thread;
   const _id = idOf(tenantId, threadId);
   const records: Collection<RecordDocument> = db.collection(Collections.ExecutionRecords);
-  const ids = await records.distinct("_id", { tenantId, threadId }, { session });
   await forgottenStatus(db, thread, session);
-  await db
-    .collection(Collections.ExecutionScores)
-    .deleteMany({ recordId: { $in: ids } }, { session });
   await db
     .collection(Collections.PauseAnswers)
     .deleteMany({ tenantId, rootExecutionId: { $in: [...runs] } }, { session });

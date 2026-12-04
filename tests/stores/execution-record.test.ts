@@ -5,6 +5,7 @@ import {
   ExecutionRecordStatus,
   RandomIdGenerator,
   PauseResolution,
+  type ExecutionRecordRepository,
   type PauseAnswerRecord,
 } from "@agboss/core";
 import { VirtualClock } from "@agboss/core/testing";
@@ -389,69 +390,16 @@ describe("MongoExecutionRecordRepository", () => {
     expect(await records.byVersion("version-workflow", "p1", 1)).toHaveLength(1);
   });
 
-  it("scores: unscored answered records, the mean of a set, the summary per prompt version", async () => {
-    const records = recordsOn(database.url());
-    const { ids } = await threadWith(records, [Answered, Answered, Failed, Running], {
-      workflow: "scored-workflow",
-    });
-    await threadWith(records, [Answered], { workflow: "scored-workflow", promptVersion: "p2" });
-    const [first = "", second = ""] = ids;
-
-    await records.saveScore(first, "judge", 0.8);
-    await records.saveScore(first, "judge", 0.6);
-
-    expect((await records.unscored("scored-workflow", "p1", 10)).map((r) => r.id)).toEqual([
-      second,
-    ]);
-    expect(await records.unscored("scored-workflow", undefined, 10)).toHaveLength(2);
-    expect(await records.meanScore([first, second])).toBeCloseTo(0.7);
-    expect(await records.meanScore([second])).toBeNull();
-    expect(await records.summary("scored-workflow")).toEqual([
-      {
-        promptVersion: "p1",
-        turns: 3,
-        scored: 2,
-        meanScore: expect.closeTo(0.7),
-        costUsd: expect.closeTo(0.03),
-      },
-      { promptVersion: "p2", turns: 1, scored: 0, meanScore: null, costUsd: expect.closeTo(0.01) },
-    ]);
-    expect(await records.summary("no-such-workflow")).toEqual([]);
+  it("scoring and config versions are gone (agbossjs/agboss#863, #1465): the scoring methods refuse, naming the removal", async () => {
+    // TODO(core-863): the core still declares the scoring methods; until it drops them they refuse
+    const records: ExecutionRecordRepository = recordsOn(database.url());
+    await expect(records.saveScore("t", "judge", 1)).rejects.toThrow(/removed in 0\.1\.2/u);
+    await expect(records.meanScore(["t"])).rejects.toThrow(/removed in 0\.1\.2/u);
+    await expect(records.summary("w")).rejects.toThrow(/removed in 0\.1\.2/u);
+    await expect(records.unscored("w", undefined, 1)).rejects.toThrow(/removed in 0\.1\.2/u);
+    expect(Object.values(Collections)).not.toContain("agboss_execution_scores");
+    expect(Object.values(Collections)).not.toContain("agboss_config_versions");
   });
-
-  it("config versions: stored once, drift on another hash of the same length, snapshots in order", async () => {
-    const clock = new VirtualClock(new Date("2026-03-01T12:00:00.000Z"));
-    const records = recordsOn(database.url(), clock);
-
-    const first = await records.rememberConfig("config-workflow", "1.0.0", "aaaa", '{"a":1}');
-    const same = await records.rememberConfig("config-workflow", "1.0.0", "aaaa", '{"a":1}');
-    await clock.advance("1s");
-    const drifted = await records.rememberConfig("config-workflow", "1.0.0", "bbbb", '{"a":2}');
-    const olderScheme = await records.rememberConfig("config-workflow", "1.0.0", "cc", '{"a":3}');
-
-    expect([first, same, drifted, olderScheme]).toEqual([
-      { drift: false },
-      { drift: false },
-      { drift: true },
-      { drift: false },
-    ]);
-    const snapshots = await records.configSnapshots("config-workflow", "1.0.0");
-    expect(snapshots.slice(0, 2)).toEqual([
-      {
-        version: "1.0.0",
-        hash: "aaaa",
-        snapshot: '{"a":1}',
-        firstSeen: "2026-03-01T12:00:00.000Z",
-      },
-      {
-        version: "1.0.0",
-        hash: "bbbb",
-        snapshot: '{"a":2}',
-        firstSeen: "2026-03-01T12:00:01.000Z",
-      },
-    ]);
-  });
-
   it("recentOriginals: the newest original answered records, oldest first", async () => {
     const records = recordsOn(database.url());
     const { ids } = await threadWith(records, [Answered, Failed, Answered, Answered], {

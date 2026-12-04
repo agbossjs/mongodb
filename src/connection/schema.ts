@@ -79,7 +79,16 @@ const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescr
   [Collections.Threads]: () => [
     index("idle", ascending("workflow", "lastActiveAt"), false, { isSwept: false }),
   ],
-  [Collections.ExecutionScores]: () => [index("by_record", ascending("recordId"))],
+  // #1465: the builds of an application by rank (unique: two builds never share one), the liveness of
+  // its instances, and the resting executions by the build they rest under
+  [Collections.Builds]: () => [
+    index("by_sequence", ascending("application", "buildSequence"), true),
+  ],
+  [Collections.BuildInstances]: () => [index("by_beat", ascending("application", "beatAt"))],
+  [Collections.ExecutionBuilds]: () => [
+    index("by_latest", ascending("application", "latestSnapshotHash", "latestBuildSequence")),
+    index("by_application_root", ascending("application", "tenantId", "rootExecutionId")),
+  ],
   [Collections.ExecutionSummaries]: () => [
     index("by_thread", ascending("tenantId", "threadId", "memory", "toSeq")),
   ],

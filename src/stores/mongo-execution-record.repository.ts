@@ -5,7 +5,7 @@ import {
   ExecutionRecordStatus,
   IdGenerator,
   Injectable,
-  type ConfigSnapshot,
+  type BuildStore,
   type NewSummary,
   type NewThread,
   type NewTurn,
@@ -25,15 +25,19 @@ import {
   type StatusContext,
 } from "@agboss/core/stores";
 import { MongoConnection } from "../connection/mongodb-connection.js";
+import { MongoBuildStore } from "./builds/build-store.js";
 import { pauseAnswerOfJson } from "./framework-json.js";
 import { completeUnlessInterrupted } from "./records/record-interrupt.js";
 import * as memories from "./records/record-memory.js";
 import * as reads from "./records/record-reads.js";
-import * as scores from "./records/record-scores.js";
 import { deleteIdleThreads } from "./records/record-idle.js";
 import * as threads from "./records/record-threads.js";
 import * as writes from "./records/record-writes.js";
 import { forgottenStatus, historyOf } from "./status-log.js";
+
+/** What the scoring methods refuse with until the core removes them (agbossjs/agboss#863). */
+const scoringRemoved = (): Error =>
+  new Error("turn scoring is removed in 0.1.2 (agbossjs/agboss#863): this store keeps no scores");
 
 /** How many minted ids a new thread tries before it gives up (agbossjs/agboss#550). */
 const MINTED_THREAD_TRIES = 100;
@@ -59,7 +63,11 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
     private readonly idGenerator: IdGenerator,
   ) {
     super();
+    this.builds = new MongoBuildStore(connection, clock);
   }
+
+  /** The snapshots, the builds, their liveness and the build each root execution rests under (agbossjs/agboss#1465). */
+  readonly builds: BuildStore;
 
   ping(): Promise<void> {
     return this.connection.ping();
@@ -146,29 +154,19 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
   byVersion(workflow: string, promptVersion: string, limit: number): Promise<Turn[]> {
     return reads.recordsByVersion(this.connection.db, workflow, promptVersion, limit);
   }
-  unscored(workflow: string, promptVersion: string | undefined, limit: number): Promise<Turn[]> {
-    return reads.unscoredRecords(this.connection.db, workflow, promptVersion, limit);
+  // TODO(core-863): the core drops turn scoring (agbossjs/agboss#863); this store keeps no scores
+  // collection, so until the abstract methods are removed they refuse, naming the removal.
+  unscored(): Promise<Turn[]> {
+    return Promise.reject(scoringRemoved());
   }
-  saveScore(recordId: string, judge: string, score: number): Promise<void> {
-    return scores.saveScore(this.connection.db, recordId, judge, score, this.clock.now());
+  saveScore(): Promise<void> {
+    return Promise.reject(scoringRemoved());
   }
-  meanScore(recordIds: readonly string[]): Promise<number | null> {
-    return scores.meanScoreOf(this.connection.db, recordIds);
+  meanScore(): Promise<number | null> {
+    return Promise.reject(scoringRemoved());
   }
-  summary(workflow: string): Promise<VersionScore[]> {
-    return scores.versionScoresOf(this.connection.db, workflow);
-  }
-  rememberConfig(
-    workflow: string,
-    version: string,
-    hash: string,
-    snapshot: string,
-  ): Promise<{ readonly drift: boolean }> {
-    const now = this.clock.now();
-    return scores.rememberConfig(this.connection.db, workflow, version, hash, snapshot, now);
-  }
-  configSnapshots(workflow: string, version: string): Promise<ConfigSnapshot[]> {
-    return scores.configSnapshotsOf(this.connection.db, workflow, version);
+  summary(): Promise<VersionScore[]> {
+    return Promise.reject(scoringRemoved());
   }
   recentOriginals(workflow: string, limit: number): Promise<Turn[]> {
     return reads.recentOriginalRecords(this.connection.db, workflow, limit);

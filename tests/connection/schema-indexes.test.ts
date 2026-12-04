@@ -59,7 +59,17 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
   [Collections.Threads]: [
     { name: "idle", key: up("workflow", "lastActiveAt"), partial: { isSwept: false } },
   ],
-  [Collections.ExecutionScores]: [{ name: "by_record", key: up("recordId") }],
+  [Collections.Builds]: [
+    { name: "by_sequence", key: up("application", "buildSequence"), unique: true },
+  ],
+  [Collections.BuildInstances]: [{ name: "by_beat", key: up("application", "beatAt") }],
+  [Collections.ExecutionBuilds]: [
+    {
+      name: "by_latest",
+      key: up("application", "latestSnapshotHash", "latestBuildSequence"),
+    },
+    { name: "by_application_root", key: up("application", "tenantId", "rootExecutionId") },
+  ],
   [Collections.ExecutionSummaries]: [
     { name: "by_thread", key: up("tenantId", "threadId", "memory", "toSeq") },
   ],
@@ -96,6 +106,11 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
     { name: "by_channel", key: up("channel", "status", "seq") },
     { name: "by_assignee", key: up("assignees", "seq") },
     {
+      name: "by_next_poll",
+      key: up("nextPollAt", "tenantId", "pauseId"),
+      partial: { status: "pending", nextPollAt: { $type: "date" } },
+    },
+    {
       name: "by_external_ref",
       key: up("externalRef", "seq"),
       partial: { externalRef: { $exists: true } },
@@ -118,11 +133,29 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
     { name: "by_tree", key: up("tenantId", "rootExecutionId") },
   ],
   [Collections.ExecutionHistory]: [
-    { name: "by_execution", key: up("executionId", "startedAt") },
-    { name: "by_thread", key: up("tenantId", "threadId", "startedAt") },
-    { name: "by_tenant_start", key: up("tenantId", "startedAt", "executionId") },
-    { name: "by_start", key: up("startedAt", "executionId") },
+    { name: "by_execution", key: up("executionId", "startedMs") },
+    { name: "by_thread", key: up("tenantId", "threadId", "startedMs") },
+    { name: "by_tenant_start", key: up("tenantId", "startedMs", "executionId") },
+    { name: "by_start", key: up("startedMs", "tenantId", "executionId") },
+    { name: "by_workflow", key: up("workflow", "startedMs", "tenantId", "executionId") },
+    { name: "by_route", key: up("route", "startedMs", "tenantId", "executionId") },
+    { name: "by_status", key: up("status", "startedMs", "tenantId", "executionId") },
+    {
+      name: "with_feedback",
+      key: up("startedMs", "tenantId", "executionId"),
+      partial: { feedbackCount: { $gt: 0 } },
+    },
+    {
+      name: "with_anomaly",
+      key: up("startedMs", "tenantId", "executionId"),
+      partial: { anomalyCount: { $gt: 0 } },
+    },
     { name: "by_ended_at", key: up("endedAt") },
+    {
+      name: "compactable",
+      key: up("endedAt", "_id"),
+      partial: { payloadCompacted: false, feedbackCount: 0, anomalyCount: 0 },
+    },
   ],
   [Collections.MeshRequests]: [{ name: "by_expiry", key: up("expiresAt") }],
   [Collections.A2ATasks]: [

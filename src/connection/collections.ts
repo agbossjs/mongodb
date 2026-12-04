@@ -27,10 +27,19 @@ export const Collections = {
   Threads: "agboss_threads",
   /** One record per execution, in the order appended. */
   ExecutionRecords: "agboss_execution_records",
-  /** Quality scores of records (#78). */
-  ExecutionScores: "agboss_execution_scores",
-  /** Resolved configs first seen under a version (#78). */
-  ConfigVersions: "agboss_config_versions",
+  /**
+   * The resume snapshots (agbossjs/agboss#1465), one document per `(application, snapshotHash)`: the
+   * text a build saved, kept once however many builds name it. Replaces 0.1.1's config versions.
+   */
+  Snapshots: "agboss_snapshots",
+  /** One document per `(application, buildId)`: its snapshot, its rank (`buildSequence`) and its workflows' config hashes. */
+  Builds: "agboss_builds",
+  /** One liveness document per `(application, instanceId)`: the build it runs and its last beat. */
+  BuildInstances: "agboss_build_instances",
+  /** One document per root execution: the build that started it and the one that took it last. */
+  ExecutionBuilds: "agboss_execution_builds",
+  /** The documents a stamp and a snapshot sweep both write, so a sweep never meets a start unserialised. */
+  BuildGuards: "agboss_build_guards",
   /** Conversation memory summaries (#77). */
   ExecutionSummaries: "agboss_execution_summaries",
   /** The permanent log of resolved pauses. */

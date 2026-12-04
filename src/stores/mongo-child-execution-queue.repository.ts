@@ -9,6 +9,7 @@ import {
   LogLevel,
   type ChildExecutionEnd,
   type ChildExecutionQueueCounts,
+  type ChildClaimEligibility,
   type ChildExecutionQueueWatch,
   type QueuedChildExecution,
 } from "@agboss/core";
@@ -20,6 +21,7 @@ import {
   childOf,
   Depth,
   DEPTH,
+  eligibleFor,
   UNSET,
   type QueuedDocument,
 } from "./child-queue/child-queue-documents.js";
@@ -80,7 +82,14 @@ export class MongoChildExecutionQueueRepository extends ChildExecutionQueueRepos
       placement: child.placement,
       excludeInstanceId: child.excludeInstanceId,
     };
-    const unsetPlacement = Object.entries(placement).flatMap(([field, value]) =>
+    // the build that queued it (#1465): kept as the save names it, a stale one of an earlier queueing cleared
+    const build = {
+      buildId: child.buildId,
+      snapshotHash: child.snapshotHash,
+      buildSequence: child.buildSequence,
+      entryKey: child.entryKey,
+    };
+    const unsetPlacement = Object.entries({ ...placement, ...build }).flatMap(([field, value]) =>
       value === undefined ? [[field, UNSET] as const] : [],
     );
     try {
@@ -93,6 +102,7 @@ export class MongoChildExecutionQueueRepository extends ChildExecutionQueueRepos
             ...(child.excludeInstanceId === undefined
               ? {}
               : { excludeInstanceId: child.excludeInstanceId }),
+            ...Object.fromEntries(Object.entries(build).filter(([, value]) => value !== undefined)),
           },
           $unset: {
             instanceId: UNSET,
@@ -137,7 +147,9 @@ export class MongoChildExecutionQueueRepository extends ChildExecutionQueueRepos
     return found === null ? undefined : childOf(found);
   }
 
-  async claimFirstByStatusQueuedOrderByDepthDesc(): Promise<QueuedChildExecution | undefined> {
+  async claimFirstByStatusQueuedOrderByDepthDesc(
+    eligibility?: ChildClaimEligibility,
+  ): Promise<QueuedChildExecution | undefined> {
     const claimed = await this.#queue.findOneAndUpdate(
       {
         status: ExecutionRecordStatus.Queued,
@@ -145,6 +157,8 @@ export class MongoChildExecutionQueueRepository extends ChildExecutionQueueRepos
         // and a child this instance queued itself for `OtherWorker`
         placement: { $ne: ChildPlacement.IsolatedWorker },
         excludeInstanceId: { $ne: this.applicationContext.instanceId },
+        // what the claiming build may continue (#1465), decided in this one atomic claim
+        ...eligibleFor(eligibility),
       },
       {
         $set: {
@@ -162,9 +176,16 @@ export class MongoChildExecutionQueueRepository extends ChildExecutionQueueRepos
   }
 
   /** The queued `IsolatedWorker` children, the deepest first, then the longest waiting. */
-  async findQueuedIsolatedWorkerChildren(limit: number): Promise<readonly QueuedChildExecution[]> {
+  async findQueuedIsolatedWorkerChildren(
+    limit: number,
+    eligibility?: ChildClaimEligibility,
+  ): Promise<readonly QueuedChildExecution[]> {
     const found = await this.#queue
-      .find({ status: ExecutionRecordStatus.Queued, placement: ChildPlacement.IsolatedWorker })
+      .find({
+        status: ExecutionRecordStatus.Queued,
+        placement: ChildPlacement.IsolatedWorker,
+        ...eligibleFor(eligibility),
+      })
       .sort({ depth: -1, queuedAt: 1 })
       .limit(limit)
       .toArray();
@@ -175,12 +196,14 @@ export class MongoChildExecutionQueueRepository extends ChildExecutionQueueRepos
   async claimIsolatedWorkerByTenantIdAndExecutionId(
     tenantId: string,
     executionId: string,
+    eligibility?: ChildClaimEligibility,
   ): Promise<QueuedChildExecution | undefined> {
     const claimed = await this.#queue.findOneAndUpdate(
       {
         _id: idOf(tenantId, executionId),
         status: ExecutionRecordStatus.Queued,
         placement: ChildPlacement.IsolatedWorker,
+        ...eligibleFor(eligibility),
       },
       {
         $set: {
