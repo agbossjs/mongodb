@@ -85,12 +85,10 @@ const notices: ActorSpec = {
   rewrite: (document, map) => {
     const list = Array.isArray(document.notices) ? (document.notices as unknown[]) : [];
     const next = rewrittenActors(ActorShape.Notices, list, map) as unknown[];
-    const recipient = map.id(textOf(document.recipient));
     const set: Document = {
       ...(JSON.stringify(next) === JSON.stringify(list) ? {} : { notices: next }),
-      ...(recipient === document.recipient ? {} : { recipient }),
     };
-    return withIds(document, set, [...actorIdsOf(ActorShape.Notices, next), recipient]);
+    return withIds(document, set, actorIdsOf(ActorShape.Notices, next));
   },
 };
 

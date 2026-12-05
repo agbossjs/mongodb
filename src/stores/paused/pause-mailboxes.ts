@@ -31,7 +31,7 @@ export interface MailboxDocument {
   pauseId: string;
   recipient: string;
   notices: Document[];
-  /** The ids of the actors the notices and the recipient name: a multikey index an anonymisation reads (#1471). */
+  /** The ids of the actors the notices name: a multikey index an anonymisation reads (#1471). */
   actorIds?: string[];
   delivered: number;
   attempts: number;
@@ -191,18 +191,12 @@ export async function appendNotice(
     }
     return;
   }
-  // an anonymised actor is never written back (#1471): the notice and the recipient, guarded
+  // an anonymised actor is never written back (#1471): the notice, guarded (the recipient names a channel or a listener, no person)
   const scope = { db, session };
   const [notice] = await guardedActors(scope, site.tenantId, ActorShape.Notices, [planned.notice]);
-  const recipient = await guardedActors(
-    scope,
-    site.tenantId,
-    ActorShape.Transition,
-    planned.recipient,
-  );
-  const guarded: PlannedNotice = { ...planned, notice, recipient };
-  const ids = [...actorIdsOf(ActorShape.Notices, [guarded.notice]), recipient];
-  const _id = mailboxIdOf(site.tenantId, site.pauseId, recipient);
+  const guarded: PlannedNotice = { ...planned, notice };
+  const ids = actorIdsOf(ActorShape.Notices, [notice]);
+  const _id = mailboxIdOf(site.tenantId, site.pauseId, planned.recipient);
   await mailboxesOf(db).updateOne({ _id }, [appendStage(site, guarded, ids)], {
     upsert: true,
     session,

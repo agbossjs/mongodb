@@ -31,7 +31,7 @@ import { latestDocumentOf } from "./checkpoints/latest-checkpoint.js";
 import { writeOperationsOf } from "./checkpoints/write-operations.js";
 import { nextSequence } from "./sequence.js";
 import type { DataMap } from "@agboss/core";
-import { stepOf, type LatestByStepCheckpointSaver } from "@agboss/core/stores";
+import { stepOf } from "@agboss/core/stores";
 import { CHECKPOINT_DATA_MAP } from "./erasure/data-maps-trees.js";
 import { assertNotErased } from "./erasure/erasure-guard.js";
 import { erasingBy } from "./erasure/erase-by-map.js";
@@ -53,10 +53,7 @@ const withVersions = (checkpoint: Checkpoint, newVersions: ChannelVersions): Che
  * recovery continues a `running` tree from its last checkpoint.
  */
 @Injectable({ deps: [MongoConnection], effect: "writes-db" })
-export class MongoCheckpointSaver
-  extends BaseCheckpointSaver
-  implements LatestByStepCheckpointSaver
-{
+export class MongoCheckpointSaver extends BaseCheckpointSaver {
   /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
   static readonly dataMap: DataMap = CHECKPOINT_DATA_MAP;
 

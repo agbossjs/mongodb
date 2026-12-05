@@ -147,12 +147,12 @@ export const PAUSED_EXECUTION_DATA_MAP: DataMap = {
       Delete,
       { [Tenant]: "tenantId" },
       {
-        [Identity]: "recipient, actorIds",
+        [Identity]: "actorIds",
         [Payload]: "notices, problem",
         [None]:
-          "_id, tenantId, pauseId, delivered, attempts, nextAttemptAt, headWrittenAt, isDead, claimToken, claimedUntil",
+          "_id, tenantId, pauseId, recipient, delivered, attempts, nextAttemptAt, headWrittenAt, isDead, claimToken, claimedUntil",
       },
-      ["recipient", "notices", "actorIds"],
+      ["notices", "actorIds"],
     ),
     // no payload and no actor: a counter per tenant and bucket of ids, deleted with the tenant
     agboss_actor_markers: collection(

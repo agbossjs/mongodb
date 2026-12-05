@@ -69,17 +69,17 @@ describe("a pause document", () => {
 });
 
 describe("a mailbox", () => {
-  it("rewrites its recipient and the actors of its notices", () => {
+  it("rewrites the actors of its notices and leaves its recipient (a channel or a listener, no person)", () => {
     const { set } = specOf("agboss_pause_notices").rewrite(
       {
-        recipient: "alice",
+        recipient: "channel:alice-channel",
         notices: [{ kind: "timeout-changed", actor: { id: "alice" }, assignees: ["alice"] }],
         actorIds: ["alice"],
       },
       MAP,
     );
 
-    expect(set.recipient).toBe("anon:1");
+    expect(set.recipient).toBeUndefined();
     expect(set.notices).toEqual([
       { kind: "timeout-changed", actor: { id: "anon:1" }, assignees: ["anon:1"] },
     ]);

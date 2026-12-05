@@ -3,8 +3,6 @@ import { anonymisingMap } from "@agboss/core/stores";
 import type { Document } from "mongodb";
 import type { MongoConnection } from "../../connection/mongodb-connection.js";
 import { recordedRewrite } from "../erasure/erasure-actors.js";
-import { mailboxIdOf } from "../paused/pause-mailboxes.js";
-import { mergedMailbox } from "./mailbox-merge.js";
 import { bindActorRing, touchedMarkers } from "./actor-guard.js";
 import { HISTORY_ACTORS, PAUSE_ACTORS, RECORD_ACTORS, type ActorSpec } from "./actor-specs.js";
 
@@ -51,27 +49,7 @@ async function rewrittenOne(
     if (found === null) return false;
     const { set } = spec.rewrite(found, map);
     if (Object.keys(set).length === 0) return false;
-    const { recipient, ...rest } = set;
-    if (recipient === undefined) {
-      await collection.updateOne({ _id }, { $set: rest }, { session });
-      return true;
-    }
-    // a mailbox is keyed by its recipient: it moves to its new key in the same transaction
-    const moved = String(recipient);
-    const target: Doc = {
-      ...found,
-      ...rest,
-      recipient: moved,
-      _id: mailboxIdOf(String(found.tenantId), String(found.pauseId), moved),
-    };
-    const existing = await collection.findOne({ _id: target._id }, { session });
-    await collection.deleteOne({ _id }, { session });
-    // the pseudonym's mailbox exists already (a write after the rewrite was recorded): the two become one
-    if (existing === null) await collection.insertOne(target, { session });
-    else
-      await collection.replaceOne({ _id: target._id }, mergedMailbox(existing, target), {
-        session,
-      });
+    await collection.updateOne({ _id }, { $set: set }, { session });
     return true;
   });
 }

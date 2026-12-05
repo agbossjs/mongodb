@@ -316,9 +316,7 @@ snapshot. A guarded write and an anonymisation of the same actor meet on one doc
 and per bucket of 64 of the actor ids: both write it), so a write whose transaction began before the rewrite was recorded
 conflicts with it and runs again on a snapshot that holds the rewrite — no raw id slips through; the price is a write
 conflict, retried, between writes that name actors of the same bucket. The guard's read and the write are one transaction
-at every site (answers, paused runs, pauses, mailboxes, status transitions, history). A mailbox whose recipient is
-anonymised moves to its pseudonym's key and, when one exists already, is merged into it (no notice lost, none delivered twice).
-A claim of an execution id records the thread's owner once in `agboss_thread_owners` (no thread document needed) and refuses
+at every site (answers, paused runs, pauses, mailboxes, status transitions, history). A claim of an execution id records the thread's owner once in `agboss_thread_owners` (no thread document needed) and refuses
 another owner's thread (`ThreadOwnerMismatch`); an owner's erasure selects its threads by those records alone, and they are
 deleted last of all, when the job finishes.
 
