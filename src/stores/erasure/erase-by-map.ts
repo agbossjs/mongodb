@@ -105,7 +105,7 @@ export async function erasedByMap(
 ): Promise<StoreErasure> {
   const outcome: Outcome = { erased: {}, tombstoned: {}, cleared: {} };
   const notSelected: string[] = [];
-  const reach = await reachOf(connection.db, map, target);
+  const reach = await reachOf(connection.db, target);
   for (const [name, collection] of inOrderOf(map)) {
     if (collection.erasure === ErasureAction.Keep) continue;
     const filter = filterOf(collection, target, reach);

@@ -16,11 +16,13 @@ import { NINE } from "../support/pauses.js";
 
 const BAD = new Date(Number.NaN);
 
-/** A database that logs every `updateOne` and answers the sequence's counter. */
+/** A database that logs every `updateOne`, answers the sequence's counter and has no actor rewrite. */
 function database(): { db: Db; updates: unknown[][] } {
   const updates: unknown[][] = [];
   const collection = {
     findOneAndUpdate: () => Promise.resolve({ value: 1 }),
+    // the actor write guard asks for the tenant's rewrites: none
+    findOne: () => Promise.resolve(null),
     updateOne: (...args: unknown[]) => {
       updates.push(args);
       return Promise.resolve({});

@@ -308,6 +308,14 @@ the keyset `(lastActiveAt, tenantId, threadId)` from where its last look stopped
 idle ones behind them; an erasure of an owner reads the owner's threads before it deletes anything and reaches them
 through the fence documents' thread ids as well, so a sweep that removes a thread meanwhile loses no document.
 
+**Actor anonymisation** (`anonymiseActor` of the pause, history and record stores): the documents that name an actor carry
+`actorIds`, a multikey index (`by_actor`), written with the document; an anonymisation records the rewrite in
+`agboss_actor_rewrites` first and then rewrites each document that names the id in a transaction of its own. A write that
+still names an anonymised actor is rewritten to the pseudonym in its own transaction, from the rewrites read in the same
+snapshot. One window is not closed by a lock: a write whose transaction began before the rewrite was recorded and commits
+after the anonymisation's last scan can leave the raw id in that one document; the tenant's next anonymisation request for
+the same actor (idempotent) removes it.
+
 ## Semantics per operation
 
 - **A read in a MongoDB transaction does not lock.** So every fence check is a **write**: the lease

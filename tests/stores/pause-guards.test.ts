@@ -7,11 +7,15 @@ import { PauseStatus } from "@agboss/core";
 import { describe, expect, it } from "vitest";
 import {
   changeableAt,
+  claimedAndOpenAt,
+  claimedBy,
   dueAt,
   inStatus,
   openAt,
   PAUSE_GUARDS,
+  pollDueAt,
   remindableAt,
+  unshiftedFor,
 } from "../../src/stores/paused/pause-guards.js";
 
 const AT = new Date("2026-01-05T09:00:00.000Z");
@@ -52,13 +56,17 @@ describe("the pause guards", () => {
     expect(inStatus(PauseStatus.Resolved)).toStrictEqual({ status: PauseStatus.Resolved });
   });
 
-  it("the store's guards are these five", () => {
+  it("the store's guards are these nine", () => {
     expect(PAUSE_GUARDS).toStrictEqual({
       open: openAt,
       due: dueAt,
       changeable: changeableAt,
       remindable: remindableAt,
       inStatus,
+      pollDue: pollDueAt,
+      claimedBy,
+      claimedAndOpen: claimedAndOpenAt,
+      unshiftedFor,
     });
   });
 });

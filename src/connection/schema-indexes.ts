@@ -30,6 +30,8 @@ export const INDEXES_0_1_2: Readonly<
   // anomaly filters are partial indexes of the documents that have one; the sweep of #865 walks the
   // ended documents no mark or feedback protects
   [Collections.ExecutionHistory]: () => [
+    // an anonymisation reads the records that name an actor by this (#1471): a multikey index on `actorIds`
+    index("by_actor", ascending("tenantId", "actorIds")),
     index("by_execution", ascending("executionId", "startedMs")),
     index("by_thread", ascending("tenantId", "threadId", "startedMs")),
     index("by_tenant_start", ascending("tenantId", "startedMs", "executionId")),

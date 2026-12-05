@@ -17,6 +17,7 @@ import {
   type TurnOutcome,
   ExecutionError,
 } from "@agboss/core";
+import * as Actors from "./actors/actor-anonymise.js";
 import {
   idGeneratorNameOf,
   type EndedTree,
@@ -67,6 +68,12 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
 
   /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
   readonly eraseData = erasingBy(() => this.connection, EXECUTION_RECORD_DATA_MAP);
+
+  /** The key the write guard of the actor-bearing documents works under (#1471). */
+  readonly bindActorKeyring = Actors.bindingActorKeyring(() => this.connection);
+
+  /** Replaces the actor in the tenant's documents that name it (#1471): the rewrite recorded first. */
+  readonly anonymiseActor = Actors.anonymisingActors(() => this.connection, "records");
 
   /** Where the last look of each workflow's idle sweep stopped (decision 61): a look goes on from there. */
   readonly #idleResume: IdleResume = new Map();

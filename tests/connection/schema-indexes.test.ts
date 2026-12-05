@@ -55,6 +55,7 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
   ],
   [Collections.ThreadStatusTransitions]: [
     { name: "by_thread", key: up("tenantId", "threadId", "seq"), unique: true },
+    { name: "by_actor", key: up("tenantId", "actorIds") },
   ],
   [Collections.Threads]: [
     {
@@ -74,11 +75,16 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
     },
     { name: "by_application_root", key: up("application", "tenantId", "rootExecutionId") },
   ],
+  [Collections.PausedExecutions]: [
+    { name: "by_thread", key: up("tenantId", "threadId") },
+    { name: "by_actor", key: up("tenantId", "actorIds") },
+  ],
   [Collections.ExecutionSummaries]: [
     { name: "by_thread", key: up("tenantId", "threadId", "memory", "toSeq") },
   ],
   [Collections.PauseAnswers]: [
     { name: "by_tree", key: up("tenantId", "rootExecutionId", "askedAt", "seq") },
+    { name: "by_actor", key: up("tenantId", "actorIds") },
   ],
   [Collections.ExecutionTreeKeys]: [{ name: "by_tree", key: up("tenantId", "rootExecutionId") }],
   [Collections.Pauses]: [
@@ -109,6 +115,7 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
     { name: "by_status", key: up("status", "seq") },
     { name: "by_channel", key: up("channel", "status", "seq") },
     { name: "by_assignee", key: up("assignees", "seq") },
+    { name: "by_actor", key: up("tenantId", "actorIds") },
     {
       name: "by_next_poll",
       key: up("nextPollAt", "tenantId", "pauseId"),
@@ -124,6 +131,7 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
     { name: "due", key: up("isDead", "nextAttemptAt") },
     { name: "stale", key: up("isDead", "headWrittenAt") },
     { name: "by_pause", key: up("pauseId", "tenantId") },
+    { name: "by_actor", key: up("tenantId", "actorIds") },
   ],
   [Collections.ChildExecutionQueue]: [
     {
@@ -137,6 +145,7 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
     { name: "by_tree", key: up("tenantId", "rootExecutionId") },
   ],
   [Collections.ExecutionHistory]: [
+    { name: "by_actor", key: up("tenantId", "actorIds") },
     { name: "by_execution", key: up("executionId", "startedMs") },
     { name: "by_thread", key: up("tenantId", "threadId", "startedMs") },
     { name: "by_tenant_start", key: up("tenantId", "startedMs", "executionId") },

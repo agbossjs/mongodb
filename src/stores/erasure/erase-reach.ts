@@ -1,10 +1,4 @@
-import {
-  DataKey,
-  ErasureKind,
-  type DataMap,
-  type DataMapCollection,
-  type ErasureTarget,
-} from "@agboss/core";
+import { DataKey, ErasureKind, type DataMapCollection, type ErasureTarget } from "@agboss/core";
 import type { Db, Document, Filter } from "mongodb";
 import { Collections } from "../../connection/collections.js";
 
@@ -17,38 +11,34 @@ import { Collections } from "../../connection/collections.js";
 
 export interface Reach {
   readonly roots: readonly string[];
+  /** The threads the owner's records say it holds (an owner's scope only): what a claim on a fence document never widens. */
   readonly threads: readonly string[];
   readonly executions: readonly string[];
 }
 
 /**
- * The threads a collection of the map that holds tenant, owner and thread ties to an owner (a thread's `owner`, a task's
- * `ownerId`, with its context): read once before anything is deleted.
+ * The threads an owner provably holds (the core's `thread_owners`): the thread documents that name it as their owner, and
+ * the threads of the fence documents its claims wrote — never a thread another collection's document merely names, so a
+ * document that claims an owner and a thread of another owner never makes that thread erasable.
  */
-async function ownedThreadsOf(
-  db: Db,
-  map: DataMap,
-  tenantId: string,
-  ownerId: string,
-): Promise<string[]> {
-  const found = await Promise.all(
-    Object.entries(map.collections).flatMap(([name, { keys }]) => {
-      const tenant = keys[DataKey.Tenant];
-      const owner = keys[DataKey.Owner];
-      const thread = keys[DataKey.Thread];
-      if (tenant === undefined || owner === undefined || thread === undefined) return [];
-      return [db.collection(name).distinct(thread, { [tenant]: tenantId, [owner]: ownerId })];
-    }),
+async function ownedThreadsOf(db: Db, tenantId: string, ownerId: string): Promise<string[]> {
+  const records: unknown[] = await db
+    .collection(Collections.Threads)
+    .distinct("threadId", { tenantId, owner: ownerId });
+  const claims: unknown[] = await db
+    .collection(Collections.TreeFences)
+    .distinct("threadId", { tenantId, ownerId });
+  return [...records, ...claims].filter(
+    (one): one is string => typeof one === "string" && one !== "",
   );
-  return found.flat().filter((one): one is string => typeof one === "string");
 }
 
 /** The roots, threads and executions a scope reaches. */
-export async function reachOf(db: Db, map: DataMap, target: ErasureTarget): Promise<Reach> {
-  const { roots, threads } = await target.keys();
+export async function reachOf(db: Db, target: ErasureTarget): Promise<Reach> {
+  const { roots } = await target.keys();
   const owned =
     target.scope.kind === ErasureKind.Owner
-      ? await ownedThreadsOf(db, map, target.scope.tenantId, target.scope.ownerId)
+      ? await ownedThreadsOf(db, target.scope.tenantId, target.scope.ownerId)
       : [];
   const ids =
     roots.length === 0
@@ -63,7 +53,7 @@ export async function reachOf(db: Db, map: DataMap, target: ErasureTarget): Prom
           });
   return {
     roots,
-    threads: [...new Set([...threads, ...owned])],
+    threads: [...new Set(owned)],
     executions: [...new Set([...roots, ...ids])],
   };
 }
@@ -81,6 +71,20 @@ function ownClauseOf(keys: DataMapCollection["keys"], scope: ErasureTarget["scop
   return [];
 }
 
+/** The documents of the owner's threads; where the collection has an owner key, only those owned by the owner or by nobody. */
+function ownedThreadClause(
+  keys: DataMapCollection["keys"],
+  ownerId: string,
+  thread: string,
+  reach: Reach,
+): Document {
+  const inThreads = { [thread]: { $in: [...reach.threads] } };
+  const owner = keys[DataKey.Owner];
+  return owner === undefined
+    ? inThreads
+    : { $and: [inThreads, { [owner]: { $in: [ownerId, null, ""] } }] };
+}
+
 /** The clauses through the keys a collection reaches the scope by: its threads, its roots, the executions of its trees. */
 function reachClausesOf(
   keys: DataMapCollection["keys"],
@@ -91,11 +95,10 @@ function reachClausesOf(
   const root = keys[DataKey.Root];
   const execution = keys[DataKey.Execution];
   return [
-    // a collection that carries the owner is selected by it, never by a thread id another claim named
-    ...(scope.kind === ErasureKind.Owner &&
-    thread !== undefined &&
-    keys[DataKey.Owner] === undefined
-      ? [{ [thread]: { $in: [...reach.threads] } }]
+    // an owner's threads (above): the documents of one that carry no owner (the field may be empty) go with it; one that names
+    // ANOTHER owner never does, whatever thread it claims
+    ...(scope.kind === ErasureKind.Owner && thread !== undefined
+      ? [ownedThreadClause(keys, scope.ownerId, thread, reach)]
       : []),
     ...(root === undefined ? [] : [{ [root]: { $in: [...reach.roots] } }]),
     ...(execution === undefined ? [] : [{ [execution]: { $in: [...reach.executions] } }]),

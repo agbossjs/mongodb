@@ -1,4 +1,13 @@
-import { Clock, Injectable, PauseStatus, type PauseRecord } from "@agboss/core";
+import {
+  AllowInProcessState,
+  Clock,
+  Injectable,
+  PauseStatus,
+  type PauseRecord,
+} from "@agboss/core";
+import type { ActorOpenPause } from "@agboss/core";
+import * as Actors from "./actors/actor-anonymise.js";
+import { openPausesAssignedTo } from "./paused/pause-actors.js";
 import {
   assertValidInstant,
   type PauseFilter,
@@ -52,6 +61,7 @@ const RETENTION_BATCH = 500;
  * mailbox. The scans' cursor is the insertion sequence (a counter that only grows). With
  * `MongoCheckpointSaver` a pause made on one instance is resumed on any.
  */
+@AllowInProcessState({ reason: Actors.ACTOR_KEY_REASON })
 @Injectable({ deps: [MongoConnection, Clock], effect: "writes-db" })
 export class MongoPausedExecutionRepository extends MongoPausePolls {
   /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
@@ -59,6 +69,17 @@ export class MongoPausedExecutionRepository extends MongoPausePolls {
 
   /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
   readonly eraseData = erasingBy(() => this.connection, PAUSED_EXECUTION_DATA_MAP);
+
+  /** The key the write guard of the actor-bearing documents works under (#1471). */
+  readonly bindActorKeyring = Actors.bindingActorKeyring(() => this.connection);
+
+  /** Replaces the actor in the tenant's documents that name it (#1471): the rewrite recorded first. */
+  readonly anonymiseActor = Actors.anonymisingActors(() => this.connection, "pauses");
+
+  /** The open pauses assigned to the actor, by the assignees' index: whether it is the one assignee (#1471). */
+  openPausesOf(tenantId: string, actorId: string): Promise<readonly ActorOpenPause[]> {
+    return openPausesAssignedTo(this.pauses, tenantId, actorId);
+  }
 
   async findPendingByExpiresAtBefore(
     at: Date,

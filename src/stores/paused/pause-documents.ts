@@ -42,6 +42,8 @@ export interface PauseDocument extends PollDocumentFields {
   expiryBound: string | null;
   /** Who the pause is for (a pool: any member matches a listing's `assignee`): a multikey index; absent when nobody in particular. */
   assignees?: string[];
+  /** The ids of the actors the pause names (record, answer, assignees): a multikey index an anonymisation reads (#1471). */
+  actorIds?: string[];
   /** The reference the channel's system gave it (`by_external_ref`); absent until it has one. */
   externalRef?: string;
   /** The name of the channel that asks it (a listing's `channel`); absent when it has none. */

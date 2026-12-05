@@ -50,18 +50,22 @@ export const EXECUTION_RECORD_DATA_MAP: DataMap = {
     agboss_pause_answers: collection(
       Delete,
       { [Tenant]: "tenantId", [Root]: "rootExecutionId" },
-      { [Payload]: "record", [None]: "_id, tenantId, rootExecutionId, askedAt, seq" },
-      ["record"],
+      {
+        [Payload]: "record",
+        [Identity]: "actorIds",
+        [None]: "_id, tenantId, rootExecutionId, askedAt, seq",
+      },
+      ["record", "actorIds"],
     ),
     agboss_thread_status_transitions: collection(
       Delete,
       { [Tenant]: "tenantId", [Thread]: "threadId" },
       {
-        [Identity]: "actor",
+        [Identity]: "actor, actorIds",
         [Payload]: "reason",
         [None]: "_id, tenantId, threadId, seq, fromStatus, toStatus, trigger, leaseToken, at",
       },
-      ["actor"],
+      ["actor", "actorIds"],
     ),
     agboss_snapshots: collection(
       Keep,
@@ -122,32 +126,33 @@ export const PAUSED_EXECUTION_DATA_MAP: DataMap = {
       { [Tenant]: "tenantId", [Thread]: "threadId", [Execution]: "runId" },
       {
         [Payload]: "run",
+        [Identity]: "actorIds",
         [None]: "_id, runId, workflowVersion, configHash, pausedAt, tenantId, threadId",
       },
-      ["run"],
+      ["run", "actorIds"],
     ),
     agboss_pauses: collection(
       Delete,
       { [Tenant]: "tenantId", [Root]: "rootExecutionId" },
       {
         [Payload]: "record, closing, externalRef",
-        [Identity]: "assignees",
+        [Identity]: "assignees, actorIds",
         [None]:
           "_id, tenantId, pauseId, rootExecutionId, stepKey, seq, status, isSent, resolvedAt, target, expiresAt, remindAt, expiryBound, channel, reassignedTo, reassignedFrom, askedAt, noticeWrites, nextPollAt, pollClaimedUntil, pollClaimToken, pollAttempts, pollConsecutiveFailures, lastPolledAt, shiftedHoldEpoch",
       },
-      ["assignees", "record", "closing"],
+      ["assignees", "record", "closing", "actorIds"],
     ),
     // an owner's or a thread's erasure reaches them through their pause, by (tenantId, pauseId) (D139)
     agboss_pause_notices: collection(
       Delete,
       { [Tenant]: "tenantId" },
       {
-        [Identity]: "recipient",
+        [Identity]: "recipient, actorIds",
         [Payload]: "notices, problem",
         [None]:
           "_id, tenantId, pauseId, delivered, attempts, nextAttemptAt, headWrittenAt, isDead, claimToken, claimedUntil",
       },
-      ["recipient"],
+      ["recipient", "notices", "actorIds"],
     ),
     agboss_actor_rewrites: collection(
       Delete,

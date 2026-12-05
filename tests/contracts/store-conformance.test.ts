@@ -22,6 +22,7 @@ import {
 import { SHARDS } from "../../scripts/mutation-shards.mjs";
 import { emptyAll, testDatabase } from "../support/database.js";
 import { CONTRACT_ROWS, fencedEffectsOn } from "./mongodb-sets.js";
+import { mongoErasureTarget } from "./mongodb-erasure.js";
 import { mongoStore } from "./mongodb-store.js";
 
 /**
@@ -66,6 +67,8 @@ storeConformance({
   // three; a search out of its time limit fails with what it explored
   interleavings: { depth: 4, walks: 50, timeLimit: minutes(15) },
   reset: () => emptyAll(database.url(), [CONTRACT_ROWS]),
+  // agbossjs/agboss#1472: a canary in every field of every record, one scope erased, the raw documents read
+  erasure: mongoErasureTarget(database),
   stores: storesOfShard({
     // agbossjs/agboss#962: `latestByStep` is one indexed read, its ties by code point (#1115)
     checkpointSaver: {

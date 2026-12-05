@@ -4,6 +4,7 @@ import {
   collection,
   Delete,
   Execution,
+  Identity,
   Keep,
   None,
   Owner,
@@ -105,10 +106,11 @@ export const EXECUTION_HISTORY_DATA_MAP: DataMap = {
       { [Tenant]: "tenantId", [Thread]: "threadId", [Execution]: "executionId" },
       {
         [Payload]: "record, feedback, anomalies",
+        [Identity]: "actorIds",
         [None]:
           "_id, tenantId, executionId, threadId, startedAt, startedMs, endedAt, workflow, route, status, anomalyCodes, feedbackCount, anomalyCount, payloadCompacted, rev",
       },
-      ["record"],
+      ["record", "actorIds"],
     ),
   },
 };

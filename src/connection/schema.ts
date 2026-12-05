@@ -62,17 +62,27 @@ const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescr
   ],
   [Collections.ThreadStatusTransitions]: () => [
     index("by_thread", ascending("tenantId", "threadId", "seq"), true),
+    // an anonymisation reads the documents that name an actor by this (#1471): a multikey index on `actorIds`
+    index("by_actor", ascending("tenantId", "actorIds")),
   ],
   [Collections.Threads]: () => [
     index("idle", ascending("workflow", "lastActiveAt", "tenantId", "threadId"), false, {
       isSwept: false,
     }),
   ],
+  [Collections.PausedExecutions]: () => [
+    // an erasure selects a run by its tenant and thread, an anonymisation by the actors it names (#1471)
+    index("by_thread", ascending("tenantId", "threadId")),
+    // an anonymisation reads the documents that name an actor by this (#1471): a multikey index on `actorIds`
+    index("by_actor", ascending("tenantId", "actorIds")),
+  ],
   [Collections.ExecutionSummaries]: () => [
     index("by_thread", ascending("tenantId", "threadId", "memory", "toSeq")),
   ],
   [Collections.PauseAnswers]: () => [
     index("by_tree", ascending("tenantId", "rootExecutionId", "askedAt", "seq")),
+    // an anonymisation reads the documents that name an actor by this (#1471): a multikey index on `actorIds`
+    index("by_actor", ascending("tenantId", "actorIds")),
   ],
   [Collections.ExecutionTreeKeys]: () => [
     index("by_tree", ascending("tenantId", "rootExecutionId")),
@@ -100,6 +110,8 @@ const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescr
     index("by_status", ascending("status", "seq")),
     index("by_channel", ascending("channel", "status", "seq")),
     index("by_assignee", ascending("assignees", "seq")),
+    // an anonymisation reads the documents that name an actor by this (#1471): a multikey index on `actorIds`
+    index("by_actor", ascending("tenantId", "actorIds")),
     // #1492: the channel's due polls, in the order the scan reads them; only a pending pause with a
     // scheduled poll (`$type: "date"`: a cleared poll is `null`, which `$exists: true` would match)
     index("by_next_poll", ascending("nextPollAt", "tenantId", "pauseId"), false, {
@@ -114,6 +126,8 @@ const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescr
     index("due", ascending("isDead", "nextAttemptAt")),
     index("stale", ascending("isDead", "headWrittenAt")),
     index("by_pause", ascending("pauseId", "tenantId")),
+    // an anonymisation reads the documents that name an actor by this (#1471): a multikey index on `actorIds`
+    index("by_actor", ascending("tenantId", "actorIds")),
   ],
   [Collections.ChildExecutionQueue]: () => [
     index("by_claim", { status: 1, depth: -1, queuedAt: 1 }),

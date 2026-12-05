@@ -19,6 +19,9 @@ import { A2ATaskRecord } from '@agboss/core/stores';
 import { A2ATaskRepository } from '@agboss/core/stores';
 import { A2ATaskSave } from '@agboss/core/stores';
 import { A2ATaskStatus } from '@agboss/core/stores';
+import { ActorAnonymisation } from '@agboss/core';
+import { ActorKeyring } from '@agboss/core';
+import type { ActorOpenPause } from '@agboss/core';
 import { ActorRewriteRecord } from '@agboss/core';
 import { AGBossError } from '@agboss/core';
 import { ApplicationContext } from '@agboss/core';
@@ -45,7 +48,7 @@ import type { Collection } from 'mongodb';
 import { CostCounter } from '@agboss/core';
 import { CostLedgerRepository } from '@agboss/core';
 import { DatabaseDriver } from '@agboss/core/stores';
-import type { DataMap } from '@agboss/core';
+import { DataMap } from '@agboss/core';
 import { Db } from 'mongodb';
 import { DriverTimeouts } from '@agboss/core/stores';
 import { EffectKey } from '@agboss/core/stores';
@@ -86,6 +89,7 @@ import { HoldShift } from '@agboss/core/stores';
 import { IdempotencyRunOutcome } from '@agboss/core';
 import { IdGenerator } from '@agboss/core';
 import { InterruptMode } from '@agboss/core';
+import { LatestByStepCheckpointSaver } from '@agboss/core/stores';
 import { LedgerEntry } from '@agboss/core';
 import { Logger } from '@agboss/core';
 import { MeshRequestKey } from '@agboss/core';
@@ -321,7 +325,7 @@ export interface MongoAppliedMigrationReport {
 }
 
 // @public
-export class MongoCheckpointSaver extends BaseCheckpointSaver {
+export class MongoCheckpointSaver extends BaseCheckpointSaver implements LatestByStepCheckpointSaver {
     constructor(connection: MongoConnection);
     static readonly dataMap: DataMap;
     deleteThread(rootExecutionId: string): Promise<void>;
@@ -551,7 +555,10 @@ export class MongoExecutionAuditLogRepository extends ExecutionAuditLogRepositor
 export class MongoExecutionHistoryRepository extends ExecutionHistoryRepository {
     constructor(connection: MongoConnection);
     // (undocumented)
+    readonly anonymiseActor: (request: ActorAnonymisation) => Promise<Readonly<Record<string, number>>>;
+    // (undocumented)
     appendFeedback(tenantId: string, executionId: string, entry: ExecutionFeedbackEntry): Promise<boolean>;
+    readonly bindActorKeyring: (keyring: ActorKeyring | undefined) => void;
     // (undocumented)
     compactPayloadsBefore(cutoff: Date): Promise<number>;
     static readonly dataMap: DataMap;
@@ -603,10 +610,12 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
     constructor(connection: MongoConnection, clock: Clock, applicationContext: ApplicationContext, idGenerator: IdGenerator);
     // (undocumented)
     addSummary(summary: NewSummary): Promise<Summary>;
+    readonly anonymiseActor: (request: ActorAnonymisation) => Promise<Readonly<Record<string, number>>>;
     // (undocumented)
     append(record: NewTurn, context?: StatusContext): Promise<Turn>;
     // (undocumented)
     before(tenantId: string, threadId: string, turnId: string, limit: number): Promise<Turn[]>;
+    readonly bindActorKeyring: (keyring: ActorKeyring | undefined) => void;
     readonly builds: BuildStore;
     // (undocumented)
     byIds(ids: readonly string[]): Promise<Turn[]>;
@@ -847,6 +856,8 @@ export abstract class MongoPauseBase extends PausedExecutionRepository {
 export class MongoPausedExecutionRepository extends MongoPausePolls {
     // (undocumented)
     ackNotice(claim: PauseNoticeClaim, at: Date): Promise<PauseNoticeClaim | undefined>;
+    readonly anonymiseActor: (request: ActorAnonymisation) => Promise<Readonly<Record<string, number>>>;
+    readonly bindActorKeyring: (keyring: ActorKeyring | undefined) => void;
     // (undocumented)
     claimNoticesDue(at: Date, limit: number, claimFor: Milliseconds, recipients: readonly string[]): Promise<readonly PauseNoticeClaim[]>;
     // (undocumented)
@@ -869,6 +880,7 @@ export class MongoPausedExecutionRepository extends MongoPausePolls {
     findPendingByRemindAtBefore(at: Date, limit: number, after?: PauseScanAfter): Promise<readonly PauseRecord[]>;
     // (undocumented)
     findPendingUnsentReassignedBefore(cutoff: Date, limit: number, after?: PauseScanAfter): Promise<readonly PauseRecord[]>;
+    openPausesOf(tenantId: string, actorId: string): Promise<readonly ActorOpenPause[]>;
     // (undocumented)
     renewNotice(claim: PauseNoticeClaim, at: Date, claimFor: Milliseconds): Promise<PauseNoticeClaim | undefined>;
     // (undocumented)
@@ -1046,6 +1058,7 @@ export enum MongoTransactionReadConcern {
 
 // @public
 export interface PauseDocument extends PollDocumentFields {
+    actorIds?: string[];
     // (undocumented)
     askedAt?: Date;
     assignees?: string[];
@@ -1230,6 +1243,7 @@ export { SchemaSetup }
 // src/stores/mongo-execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/stores/mongo-execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "save".
 // src/stores/mongo-execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "findAllByTenantIdAndRootExecutionIdOrderByOccurredAt".
+// src/stores/mongo-execution-history.repository.ts - (ae-undocumented) Missing documentation for "anonymiseActor".
 // src/stores/mongo-execution-history.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/stores/mongo-execution-history.repository.ts - (ae-undocumented) Missing documentation for "save".
 // src/stores/mongo-execution-history.repository.ts - (ae-undocumented) Missing documentation for "appendFeedback".

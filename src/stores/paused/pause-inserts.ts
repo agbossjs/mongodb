@@ -13,6 +13,7 @@ import {
   pauseOfDocument,
   type PauseDocument,
 } from "./pause-documents.js";
+import { withGuardedActors } from "./pause-actors.js";
 import { recordTextOf } from "./pause-poll-fields.js";
 
 /** `pause` inserted as a new document of the pauses (#946: a reassignment's replacement), in `session`. */
@@ -23,7 +24,7 @@ export async function insertPause(
 ): Promise<void> {
   // before the sequence is drawn: a refused pause leaves no trace, not even a gap in the numbers
   assertPauseInstants(pause);
-  const document: PauseDocument = {
+  const plain: PauseDocument = {
     _id: pauseIdOf(pause.tenantId, pause.pauseId),
     tenantId: pause.tenantId,
     rootExecutionId: pause.rootExecutionId,
@@ -38,6 +39,7 @@ export async function insertPause(
       ? {}
       : { reassignedFrom: pause.reassignedFrom, askedAt: pause.askedAt }),
   };
+  const document = await withGuardedActors({ db, session }, plain);
   await db.collection<PauseDocument>(Collections.Pauses).insertOne(document, { session });
 }
 
@@ -57,7 +59,7 @@ export async function findOrCreatePause(
     rootExecutionId: pause.rootExecutionId,
     stepKey: pause.stepKey,
   };
-  const document: PauseDocument = {
+  const plain: PauseDocument = {
     _id: pauseIdOf(pause.tenantId, pause.pauseId),
     ...step,
     pauseId: pause.pauseId,
@@ -71,6 +73,7 @@ export async function findOrCreatePause(
     connection.inTransaction(async ({ db, session }) => {
       await assertNotErased(db, session, step, "openPause");
       const pauses = db.collection<PauseDocument>(Collections.Pauses);
+      const document = await withGuardedActors({ db, session }, plain);
       await pauses.updateOne(step, { $setOnInsert: document }, { upsert: true, session });
       return pauseOfDocument(await pauses.findOne(step, { session }));
     });

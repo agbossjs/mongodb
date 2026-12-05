@@ -7,7 +7,13 @@ import type {
   TurnOutcome,
 } from "@agboss/core";
 import type { ClientSession, Db } from "mongodb";
-import { assertPauseAnswerInstants, StoreError, type StatusContext } from "@agboss/core/stores";
+import {
+  ActorShape,
+  assertPauseAnswerInstants,
+  StoreError,
+  type StatusContext,
+} from "@agboss/core/stores";
+import { guardedJson } from "../actors/actor-guard.js";
 import type { MongoConnection } from "../../connection/mongodb-connection.js";
 import { mirroredStatus } from "../builds/build-mirror.js";
 import { appendRecordStatus } from "../status-log.js";
@@ -135,13 +141,21 @@ export async function savePauseAnswer(
   assertPauseAnswerInstants(answer);
   const _id = idOf(tenantId, rootExecutionId, answer.step.idempotencyKey);
   const seq = await nextSequence(db, Collections.PauseAnswers);
+  // an anonymised actor is never written back (#1471)
+  const guarded = await guardedJson(
+    { db },
+    tenantId,
+    ActorShape.AnswerRecord,
+    JSON.stringify(answer),
+  );
   const document = {
     _id,
     tenantId,
     rootExecutionId,
     askedAt: answer.askedAt,
     seq,
-    record: JSON.stringify(answer),
+    record: guarded.text,
+    actorIds: [...guarded.ids],
   };
   await db
     .collection<typeof document>(Collections.PauseAnswers)
@@ -188,10 +202,16 @@ export async function markPauseAnswerNotTaken(
   const _id = idOf(tenantId, rootExecutionId, answer.step.idempotencyKey);
   const seq = await nextSequence(db, Collections.PauseAnswers);
   const entries = db.collection<{ _id: string }>(Collections.PauseAnswers);
+  const guarded = await guardedJson(
+    { db },
+    tenantId,
+    ActorShape.AnswerRecord,
+    JSON.stringify(answer),
+  );
   await entries.updateOne(
     { _id },
     {
-      $set: { record: JSON.stringify(answer) },
+      $set: { record: guarded.text, actorIds: [...guarded.ids] },
       $setOnInsert: { tenantId, rootExecutionId, askedAt: answer.askedAt, seq },
     },
     { upsert: true },

@@ -1,10 +1,13 @@
 import {
   ExecutionHistoryRepository,
+  AllowInProcessState,
   Injectable,
+  type DataMap,
   type ExecutionAnomalyMark,
   type ExecutionFeedbackEntry,
   type ExecutionHistoryRecord,
 } from "@agboss/core";
+import * as Actors from "./actors/actor-anonymise.js";
 import {
   compactedRecordOf,
   endedStatuses,
@@ -18,12 +21,12 @@ import { MongoConnection } from "../connection/mongodb-connection.js";
 import {
   historyRecordOf,
   recordTextOf,
+  guardedSavePipeline,
   savePipelineOf,
   type HistoryDocument,
 } from "./history/history-documents.js";
 import { searchCommandOf } from "./history/history-search.js";
 import { idOf } from "./keys.js";
-import type { DataMap } from "@agboss/core";
 import { EXECUTION_HISTORY_DATA_MAP } from "./erasure/data-maps-trees.js";
 import { erasingBy } from "./erasure/erase-by-map.js";
 import { assertNotErased } from "./erasure/erasure-guard.js";
@@ -43,9 +46,9 @@ const COMPACTION_BATCH = 200;
  * each; a compaction rewrites a document only under the revision and the empty feedback and anomaly
  * counts it read (a compare-and-set), so a feedback appended meanwhile is never lost and the record is
  * left to the next sweep. `query` is a keyset over `(startedMs, tenantId, executionId)`, byte-ordered
- * (the simple collation): no `skip()`, and the sort is an index's order. The sweep removes only ended
- * documents, by the `Clock`'s cutoff.
+ * (the simple collation): no `skip()`. The sweep removes only ended documents, by the `Clock`'s cutoff.
  */
+@AllowInProcessState({ reason: Actors.ACTOR_KEY_REASON })
 @Injectable({ deps: [MongoConnection], effect: "writes-db" })
 export class MongoExecutionHistoryRepository extends ExecutionHistoryRepository {
   /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
@@ -53,6 +56,10 @@ export class MongoExecutionHistoryRepository extends ExecutionHistoryRepository 
 
   /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
   readonly eraseData = erasingBy(() => this.connection, EXECUTION_HISTORY_DATA_MAP);
+
+  /** The write guard's key, and the anonymisation of an actor in the kept records (#1471). */
+  readonly bindActorKeyring = Actors.bindingActorKeyring(() => this.connection);
+  readonly anonymiseActor = Actors.anonymisingActors(() => this.connection, "history");
 
   constructor(private readonly connection: MongoConnection) {
     super();
@@ -68,7 +75,7 @@ export class MongoExecutionHistoryRepository extends ExecutionHistoryRepository 
 
   async save(record: ExecutionHistoryRecord): Promise<void> {
     // the pipeline is built first: a start that is no instant is a RangeError before any command
-    const pipeline = savePipelineOf(record);
+    savePipelineOf(record);
     // the erased check and the write are one transaction (#1471, D25): an erased tree keeps no history
     await this.connection.inTransaction(async ({ db, session }) => {
       await assertNotErased(
@@ -77,6 +84,7 @@ export class MongoExecutionHistoryRepository extends ExecutionHistoryRepository 
         { tenantId: record.tenantId, rootExecutionId: record.rootExecutionId },
         "executionHistory.save",
       );
+      const pipeline = await guardedSavePipeline({ db, session }, record);
       await this.#history.updateOne(
         { _id: idOf(record.tenantId, record.executionId) },
         [...pipeline],

@@ -1,10 +1,14 @@
 import type { ExecutionHistoryRecord } from "@agboss/core";
 import {
+  ActorShape,
+  actorIdsOf,
   executionHistoryRecordOfJson,
   routeSignatureOf,
   startedMillisecondsOf,
 } from "@agboss/core/stores";
+import type { ClientSession, Db } from "mongodb";
 import { z } from "zod";
+import { guardedActors } from "../actors/actor-guard.js";
 import { parsedOrUnreadable } from "../unreadable.js";
 
 /**
@@ -38,6 +42,8 @@ export interface HistoryDocument {
   /** Counts the rewrites of `record`: a compaction writes only a record it read at this revision. */
   rev: number;
   record: string;
+  /** The ids of the actors the record names (`actorIdsOf`), a multikey index: what an anonymisation reads. */
+  actorIds?: string[];
 }
 
 /** A time of the record (ISO 8601, the framework's `Clock`) as a date. */
@@ -56,6 +62,7 @@ export const recordTextOf = (record: ExecutionHistoryRecord): string =>
  */
 export const savePipelineOf = (
   record: ExecutionHistoryRecord,
+  actorIds: readonly string[] = [],
 ): readonly Record<string, unknown>[] => {
   const literal = (value: unknown): { $literal: unknown } => ({ $literal: value });
   return [
@@ -80,6 +87,8 @@ export const savePipelineOf = (
         payloadCompacted: record.payloadCompacted === true,
         rev: { $add: [{ $ifNull: ["$rev", 0] }, 1] },
         record: literal(recordTextOf(record)),
+        // the actors the record's kept pauses name (#1471): what an anonymisation finds the document by
+        actorIds: literal([...actorIds]),
       },
     },
     { $set: { feedbackCount: { $size: "$feedback" }, anomalyCount: { $size: "$anomalies" } } },
@@ -117,3 +126,15 @@ export const historyRecordOf = (row: unknown): ExecutionHistoryRecord => {
       : parsed,
   );
 };
+
+/**
+ * The save pipeline of a record whose kept pauses are guarded against an anonymised actor (#1471) — the actor of the tenant's
+ * rewrites is never written back — with the ids the guarded record names (`actorIds`, what an anonymisation finds it by).
+ */
+export async function guardedSavePipeline(
+  scope: { readonly db: Db; readonly session?: ClientSession | undefined },
+  record: ExecutionHistoryRecord,
+): Promise<readonly Record<string, unknown>[]> {
+  const guarded = await guardedActors(scope, record.tenantId, ActorShape.History, record);
+  return savePipelineOf(guarded, actorIdsOf(ActorShape.History, guarded));
+}
