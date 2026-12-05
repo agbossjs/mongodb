@@ -16,16 +16,17 @@ import {
   DROP_OLD_NAMES,
   heldBy,
   leaseOf,
+  type LeaseDocument,
   liveHeldBy,
   takeable,
   unleased,
   takePipeline,
-  reclaimedFence,
   STORED_TOKEN,
   Yielded,
 } from "./lease-documents.js";
-import { MongoLeaseMarks } from "./mongo-lease-marks.repository.js";
+import { MongoErasureLeases } from "./mongo-erasure-leases.repository.js";
 import { storeNowOf } from "./store-time.js";
+import { fencesOf } from "./tree-fence.js";
 
 /** One kept execution id (agbossjs/agboss#591): unique by `_id`, never removed. */
 interface ExecutionIdDocument {
@@ -58,7 +59,7 @@ interface ExecutionIdDocument {
  * a failover never rolls an epoch back, and no call takes a lease twice.
  */
 @Injectable({ deps: [MongoConnection, StoreClock, ApplicationContext] })
-export class MongoExecutionLeaseRepository extends MongoLeaseMarks {
+export class MongoExecutionLeaseRepository extends MongoErasureLeases {
   /** One transactional backend with the other MongoDB stores (agbossjs/agboss#526). */
   static override readonly store: StoreDescriptor = { backend: "mongodb" };
 
@@ -161,29 +162,55 @@ export class MongoExecutionLeaseRepository extends MongoLeaseMarks {
     return remainingOf(expiresAt, yieldedAt);
   }
 
+  /**
+   * The same holder's new lease (token + 1) in one transaction with the tree's fence: while the tree is paused
+   * `Immediate` from outside, the reclaimed lease inherits the fence (`$max`, never lowered), so the root's
+   * write on the reclaimed token is refused like any other (#1341c). The lease document and the fence document
+   * are written together; under an `AfterStep` pause, after an unpause or with none the fence stays.
+   */
   async #reclaim(
     held: ExecutionLease,
     duration: Milliseconds,
   ): Promise<ExecutionLease | undefined> {
-    const now = storeNowOf(this.clock);
-    const reclaimed = await this.#leases.findOneAndUpdate(
-      liveHeldBy(held, now),
-      [
+    return this.connection.inTransaction(async ({ db, session }) => {
+      const now = storeNowOf(this.clock);
+      const reclaimed = await db
+        .collection<LeaseDocument>(Collections.ExecutionLeases)
+        .findOneAndUpdate(
+          liveHeldBy(held, now),
+          [
+            {
+              $set: {
+                token: { $add: [STORED_TOKEN, 1] },
+                yielded: false,
+                expiresAt: { $add: [now, duration] },
+                previousHolder: null,
+                previousToken: null,
+              },
+            },
+            DROP_OLD_NAMES,
+          ],
+          { returnDocument: "after", session },
+        );
+      if (reclaimed === null) return undefined;
+      const lease = leaseOf(reclaimed, duration, held);
+      await fencesOf(db).updateOne(
         {
-          $set: {
-            token: { $add: [STORED_TOKEN, 1] },
-            fencedThroughToken: reclaimedFence({ $add: [STORED_TOKEN, 1] }),
-            yielded: false,
-            expiresAt: { $add: [now, duration] },
-            previousHolder: null,
-            previousToken: null,
-          },
+          _id: treeIdOf(held.tenantId, held.rootExecutionId),
+          isExternallyPaused: true,
+          externalPauseMode: "immediate",
         },
-        DROP_OLD_NAMES,
-      ],
-      { returnDocument: "after" },
-    );
-    return reclaimed === null ? undefined : leaseOf(reclaimed, duration, held);
+        [
+          {
+            $set: {
+              fencedThroughToken: { $max: [{ $ifNull: ["$fencedThroughToken", 0] }, lease.token] },
+            },
+          },
+        ],
+        { session },
+      );
+      return lease;
+    });
   }
 
   // every write below is one command the driver retries once; what its retry could not resolve is

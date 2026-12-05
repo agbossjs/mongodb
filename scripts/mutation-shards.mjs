@@ -24,11 +24,18 @@ export const SHARDS = {
       "src/stores/mongo-lease-marks.repository.ts",
       "src/stores/lease-documents.ts",
       "src/stores/lease-marks.ts",
-      "src/stores/lease-seed.ts",
+      "src/stores/tree-fence.ts",
+      "src/stores/hold-fields.ts",
+      "src/stores/framework-hold.ts",
+      "src/stores/mongo-hold-leases.repository.ts",
+      "src/stores/mongo-erasure-leases.repository.ts",
       "src/stores/status-log.ts",
       "src/stores/store-time.ts",
     ],
-    tests: [CONFORMANCE, "tests/stores/{lease-*,cluster-mirror,status-log}.test.ts"],
+    tests: [
+      CONFORMANCE,
+      "tests/stores/{lease-*,cluster-mirror,status-log,framework-hold*,tree-fence-faults}.test.ts",
+    ],
     contracts: ["executionLease"],
   },
   // the fence every fencing write checks in its own transaction: the lease written, the business
@@ -138,6 +145,13 @@ export const SHARDS = {
       CONFORMANCE,
       "tests/stores/{execution-record*,minted-thread,pause-answer-instants}.test.ts",
     ],
+    contracts: ["executionRecord"],
+  },
+  // the build and snapshot store (agbossjs/agboss#1465): a rank drawn once per build under a unique index, a stamp
+  // that moves a root's latest build up only, the snapshot sweep serialised against a start by the guard documents
+  builds: {
+    mutate: ["src/stores/builds/build-store.ts", "src/stores/builds/build-documents.ts"],
+    tests: [CONFORMANCE, "tests/stores/build-store*.test.ts"],
     contracts: ["executionRecord"],
   },
   // the execution history (agbossjs/agboss#1030, #865): the save that keeps the document's own feedback,

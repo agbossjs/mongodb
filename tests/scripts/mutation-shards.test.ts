@@ -35,8 +35,6 @@ const NON_SHARDED_SRC: Readonly<Record<string, string>> = {
   "src/stores/records/record-memory.ts":
     "the memory summaries of the record store: reads, and one insert of a summary under a fresh random id; no claim",
   "src/stores/records/record-reads.ts": "the reads of the record store: no write",
-  "src/stores/records/record-scores.ts":
-    "scores, their summaries and the config snapshot: one insert per score and derived numbers; the snapshot is an upsert by its own hash, and what it feeds is a diagnostic only (the drift warning at start and the snapshots listed), which no run and no payment depends on, so which of two writers lands first is no guarantee",
   "src/stores/records/record-documents.ts":
     "the record store's documents: shapes, their conversions and one read of a record's `seq`; no claim",
 };

@@ -24,7 +24,7 @@ import {
   type MongoConnection,
 } from "../../src/index.js";
 import { treeIdOf } from "../../src/stores/keys.js";
-import type { LeaseDocument } from "../../src/stores/lease-documents.js";
+import type { FenceDocument } from "../../src/stores/tree-fence.js";
 import { HandClock } from "../contracts/lease-races.js";
 import { instanceConnection } from "../contracts/mongodb-store.js";
 import { TestApplicationContext } from "../support/application-context.js";
@@ -81,7 +81,7 @@ async function instances(count: number) {
 
 const documentOf = async (connection: MongoConnection, root: string) =>
   connection.db
-    .collection<LeaseDocument>(Collections.ExecutionLeases)
+    .collection<FenceDocument>(Collections.TreeFences)
     .findOne({ _id: treeIdOf(TENANT, root) });
 
 /** Runs every call at once, released together. */

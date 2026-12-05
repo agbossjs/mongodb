@@ -79,6 +79,12 @@ const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescr
   [Collections.Threads]: () => [
     index("idle", ascending("workflow", "lastActiveAt"), false, { isSwept: false }),
   ],
+  // #1458: the held trees, listed in the order of their keys
+  [Collections.TreeFences]: () => [
+    index("held", ascending("tenantId", "rootExecutionId"), false, {
+      holdReason: { $type: "string" },
+    }),
+  ],
   // #1465: the builds of an application by rank (unique: two builds never share one), the liveness of
   // its instances, and the resting executions by the build they rest under
   [Collections.Builds]: () => [

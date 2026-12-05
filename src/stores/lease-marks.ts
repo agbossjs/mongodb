@@ -12,9 +12,10 @@ import { z } from "zod";
 import { Collections } from "../connection/collections.js";
 import type { MongoConnection } from "../connection/mongodb-connection.js";
 import { settled } from "../connection/outcome.js";
-import { orSeed, seedStages } from "./lease-seed.js";
+import { fencesOf, orSeed, seedStages } from "./tree-fence.js";
+import { HOLD_PROJECTION, HoldFields, holdOf } from "./hold-fields.js";
 import { treeIdOf } from "./keys.js";
-import type { LeaseDocument } from "./lease-documents.js";
+import { TokenFields, tokenOf, type LeaseDocument } from "./lease-documents.js";
 import { appendStatus } from "./status-log.js";
 import { literal, storeNowOf } from "./store-time.js";
 
@@ -49,6 +50,10 @@ export interface MarkScope {
   readonly session?: ClientSession | undefined;
 }
 
+/** The scope's session as the option a driver call takes: none outside a transaction. */
+export const sessionOf = (scope: MarkScope): { session?: ClientSession } =>
+  scope.session === undefined ? {} : { session: scope.session };
+
 /** The clock and the history document a mark writes. */
 export interface MarkWrite {
   readonly clock: StoreClock;
@@ -64,8 +69,10 @@ export function marked<TResult>(
   write: MarkWrite,
   operation: string,
   run: (scope: MarkScope) => Promise<TResult>,
+  isTransaction = false,
 ): Promise<TResult> {
-  if (write.transition === undefined) return settled(operation, () => run({ db: connection.db }));
+  if (write.transition === undefined && !isTransaction)
+    return settled(operation, () => run({ db: connection.db }));
   return connection.inTransaction(({ db, session }) => run({ db, session }));
 }
 
@@ -77,7 +84,7 @@ export async function logged(scope: MarkScope, write: MarkWrite): Promise<void> 
 
 /** A mark's update: seeds the document, then sets the mark's own fields; answers the document as it was. */
 async function updated(scope: MarkScope, tree: Tree, stage: Document): Promise<Document | null> {
-  return leasesOf(scope.db).findOneAndUpdate(
+  return fencesOf(scope.db).findOneAndUpdate(
     { _id: treeIdOf(tree.tenantId, tree.rootExecutionId) },
     [...seedStages(tree), stage],
     {
@@ -118,6 +125,23 @@ export async function markStop(
 }
 
 /**
+ * The token of the root's lease, read after the lease document is written in the pause's transaction
+ * (a read does not lock): a take or a renewal committed meanwhile conflicts with this write and is
+ * read on the run again, so the pause fences the token the holder has, never an older one. A tree with
+ * no lease yet has none: 0. The pause is the one mark that writes the lease document (a rare write).
+ */
+export async function lockedRootToken(scope: MarkScope, tree: Tree): Promise<number> {
+  if (scope.session === undefined)
+    throw new Error("an Immediate pause is written in a transaction");
+  const lease = await leasesOf(scope.db).findOneAndUpdate(
+    { _id: treeIdOf(tree.tenantId, tree.rootExecutionId) },
+    { $inc: { fenceChecks: 1 } },
+    { session: scope.session, returnDocument: "after" },
+  );
+  return lease === null ? 0 : tokenOf(TokenFields.parse(lease));
+}
+
+/**
  * Marks the tree paused from outside (`requestPause`) in one update: `immediate` stays `immediate`
  * while paused, the fence rises to the lease's token (`$max`) for an `Immediate` request and is
  * never lowered; the history document only when the tree was not paused already.
@@ -130,6 +154,7 @@ export async function markPause(
 ): Promise<void> {
   const { reason, mode } = request;
   const isImmediate = mode === IMMEDIATE;
+  const rootToken = isImmediate ? await lockedRootToken(scope, tree) : 0;
   const before = await updated(scope, tree, {
     $set: {
       isExternallyPaused: true,
@@ -147,7 +172,7 @@ export async function markPause(
         ],
       },
       fencedThroughToken: isImmediate
-        ? { $max: [{ $ifNull: ["$fencedThroughToken", 0] }, "$token"] }
+        ? { $max: [{ $ifNull: ["$fencedThroughToken", 0] }, rootToken] }
         : "$fencedThroughToken",
     },
   });
@@ -156,7 +181,7 @@ export async function markPause(
 
 /** Lifts the pause in one update; the fence stays. The history document only when a pause was lifted. */
 export async function liftPause(scope: MarkScope, tree: Tree, write: MarkWrite): Promise<void> {
-  const lifted = await leasesOf(scope.db).updateOne(
+  const lifted = await fencesOf(scope.db).updateOne(
     { _id: treeIdOf(tree.tenantId, tree.rootExecutionId), isExternallyPaused: true },
     {
       $set: { isExternallyPaused: false },
@@ -172,7 +197,7 @@ const Before = z.object({
   isExternallyPaused: z.boolean().optional(),
 });
 
-const Marks = z.object({
+const Marks = HoldFields.extend({
   cancelRequestedAt: z.date().optional(),
   stopMode: z.enum(InterruptMode).optional(),
   isExternallyPaused: z.boolean().optional(),
@@ -183,6 +208,7 @@ const Marks = z.object({
 
 /** The fields the marks read. */
 const MARK_FIELDS = {
+  ...HOLD_PROJECTION,
   cancelRequestedAt: 1,
   stopMode: 1,
   isExternallyPaused: 1,
@@ -192,6 +218,7 @@ const MARK_FIELDS = {
 } as const;
 
 const pauseOf = (marks: z.infer<typeof Marks>): PauseMarks => ({
+  ...(holdOf(marks) === undefined ? {} : { hold: holdOf(marks) }),
   ...(marks.isExternallyPaused === true
     ? {
         pause: {
@@ -210,7 +237,7 @@ const pauseOf = (marks: z.infer<typeof Marks>): PauseMarks => ({
 
 /** Both marks and the pause of the tree's lease document, in one read. */
 export async function marksOf(db: Db, tree: Tree): Promise<TreeMarks> {
-  const found = await leasesOf(db).findOne(
+  const found = await fencesOf(db).findOne(
     { _id: treeIdOf(tree.tenantId, tree.rootExecutionId) },
     { projection: MARK_FIELDS },
   );

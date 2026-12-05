@@ -1,9 +1,9 @@
 import {
   ApplicationContext,
   ExecutionLeaseRepository,
+  InterruptMode,
   StoreClock,
   type ExecutionLease,
-  type InterruptMode,
   type NewStatusTransition,
   type PauseMarks,
   type PauseRequest,
@@ -105,8 +105,13 @@ export abstract class MongoLeaseMarks
     transition?: NewStatusTransition,
   ): Promise<void> {
     const write = { clock: this.clock, transition };
-    return marked(this.connection, write, "requestPause", (scope) =>
-      markPause(scope, tree, request, write),
+    // an Immediate pause fences the root's lease token: read under the lease document's lock, so in a transaction
+    return marked(
+      this.connection,
+      write,
+      "requestPause",
+      (scope) => markPause(scope, tree, request, write),
+      request.mode === InterruptMode.Immediate,
     );
   }
 

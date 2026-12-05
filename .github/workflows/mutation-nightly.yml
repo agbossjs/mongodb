@@ -40,6 +40,8 @@ jobs:
             mesh-requests,
             execution-records,
             execution-tree,
+            execution-history,
+            builds,
             checkpoints,
             settings,
             cli,

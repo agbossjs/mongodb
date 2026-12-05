@@ -4,7 +4,7 @@ import { Collections } from "../../connection/collections.js";
 import type { MongoConnection } from "../../connection/mongodb-connection.js";
 import { treeIdOf } from "../keys.js";
 import type { LeaseDocument } from "../lease-documents.js";
-import { seedStages } from "../lease-seed.js";
+import { COUNT_CHECK, fencesOf, seedStages } from "../tree-fence.js";
 import { completedIn, type CompleteWrite } from "./record-writes.js";
 import type { RecordDocument } from "./record-documents.js";
 
@@ -36,18 +36,13 @@ export function completeUnlessInterrupted(
       .findOne({ _id: id }, { session, projection: { tenantId: 1, runId: 1 } });
     const tree = record === null ? undefined : Tree.parse(record);
     if (tree !== undefined && typeof tree.runId === "string") {
-      const leases = db.collection<LeaseDocument>(Collections.ExecutionLeases);
       const root = { tenantId: tree.tenantId, rootExecutionId: tree.runId };
       const filter = { _id: treeIdOf(root.tenantId, root.rootExecutionId) };
-      await leases.updateOne(
-        filter,
-        [
-          ...seedStages(root),
-          { $set: { fenceChecks: { $add: [{ $ifNull: ["$fenceChecks", 0] }, 1] } } },
-        ],
-        { upsert: true, session },
-      );
-      const marks = Marks.parse(await leases.findOne(filter, { session }));
+      await fencesOf(db).updateOne(filter, [...seedStages(root), COUNT_CHECK], {
+        upsert: true,
+        session,
+      });
+      const marks = Marks.parse(await fencesOf(db).findOne(filter, { session }));
       if (marks.cancelRequestedAt !== undefined || marks.stopMode !== undefined) return false;
     }
     return completedIn(db, session, id, outcome, write);

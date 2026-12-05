@@ -11,6 +11,11 @@ export const Collections = {
   SchemaVersion: "agboss_schema",
   /** One document per tree: its latest lease (`ExecutionLeaseRepository`). */
   ExecutionLeases: "agboss_execution_leases",
+  /**
+   * One document per tree (agbossjs/agboss#1336): its marks — cancel, stop, pause, hold, erasure —, which
+   * no lease operation writes.
+   */
+  TreeFences: "agboss_tree_fences",
   /** One document per execution id ever handed out (agbossjs/agboss#591): never removed. */
   ExecutionIds: "agboss_execution_ids",
   /** One document per lease scope: the highest token that wrote it (#500). */
