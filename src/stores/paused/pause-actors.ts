@@ -2,6 +2,8 @@ import { ActorShape, actorIdsOf } from "@agboss/core/stores";
 import { PauseStatus, type ActorOpenPause } from "@agboss/core";
 import type { ClientSession, Collection, Db, UpdateFilter } from "mongodb";
 import { guardedActors, guardedJson, type ActorScope } from "../actors/actor-guard.js";
+import { z } from "zod";
+import { parsedAs } from "../unreadable.js";
 import type { PauseDocument } from "./pause-documents.js";
 
 /**
@@ -30,9 +32,8 @@ async function guardedClosing(
   tenantId: string,
   closing: string,
 ): Promise<{ readonly text: string; readonly ids: readonly string[] }> {
-  const parsed = JSON.parse(closing) as Record<string, unknown>;
-  if (typeof parsed !== "object" || !("answer" in parsed) || parsed.answer === undefined)
-    return { text: closing, ids: NO_ACTORS };
+  const parsed = parsedAs("pause closing", closing, {}, z.record(z.string(), z.unknown()));
+  if (parsed.answer === undefined) return { text: closing, ids: NO_ACTORS };
   const answer = await guardedActors(scope, tenantId, ActorShape.PauseAnswer, parsed.answer);
   return {
     text: answer === parsed.answer ? closing : JSON.stringify({ ...parsed, answer }),

@@ -11,7 +11,7 @@ import { PauseKind } from "@agboss/core";
 import { usd } from "@agboss/core/units";
 import { z } from "zod";
 import { idOf } from "../keys.js";
-import { parsedOrUnreadable } from "../unreadable.js";
+import { parsedAs, parsedOrUnreadable, readDocument } from "../unreadable.js";
 
 /**
  * The documents of `MongoA2ATaskRepository` (agbossjs/agboss#824): a task and an accepted message,
@@ -154,10 +154,8 @@ export const replyTextOf = (reply: unknown): string =>
   reply === undefined ? "null" : JSON.stringify(reply);
 
 export function taskOf(document: unknown): A2ATaskRecord {
-  const stored = StoredTask.parse(document);
-  const status = Status.parse(
-    parsedOrUnreadable("a2a task status", stored.status, { taskId: stored.taskId }),
-  );
+  const stored = readDocument("a2a task", document, StoredTask, { taskId: "taskId" });
+  const status = parsedAs("a2a task status", stored.status, { taskId: stored.taskId }, Status);
   if (status.state !== stored.state)
     throw new Error(`agboss_a2a_tasks ${stored.taskId}: its state and its status disagree`);
   return {
@@ -177,7 +175,7 @@ export function taskOf(document: unknown): A2ATaskRecord {
 }
 
 export function messageOf(document: unknown): A2AMessageRecord {
-  const stored = StoredMessage.parse(document);
+  const stored = readDocument("a2a message", document, StoredMessage, { messageId: "messageId" });
   return {
     endpoint: stored.endpoint,
     tenantId: stored.tenantId,

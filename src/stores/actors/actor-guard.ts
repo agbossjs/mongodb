@@ -12,6 +12,7 @@ import type { ClientSession, Db } from "mongodb";
 import { Collections } from "../../connection/collections.js";
 import type { MongoConnection } from "../../connection/mongodb-connection.js";
 import { idOf } from "../keys.js";
+import { parsedOrUnreadable } from "../unreadable.js";
 
 /**
  * The write guard of the actor-bearing stores on MongoDB (agbossjs/agboss#1471, decision 118): a write that still names an
@@ -124,7 +125,7 @@ export async function guardedJson(
   shape: ActorShape,
   text: string,
 ): Promise<{ readonly text: string; readonly ids: readonly string[] }> {
-  const parsed = JSON.parse(text) as unknown;
+  const parsed = parsedOrUnreadable(`stored ${shape}`, text, {});
   const guarded = await guardedActors(scope, tenantId, shape, parsed);
   // a value no rewrite touched keeps its text as it was written
   return {

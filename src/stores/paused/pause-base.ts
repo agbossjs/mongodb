@@ -11,6 +11,7 @@ import {
   type PlannedNotice,
 } from "@agboss/core/stores";
 import { guardedJson } from "../actors/actor-guard.js";
+import { readDocument } from "../unreadable.js";
 import type { Collection, Filter } from "mongodb";
 import { z } from "zod";
 import { Collections } from "../../connection/collections.js";
@@ -136,7 +137,7 @@ export abstract class MongoPauseBase extends PausedExecutionRepository {
   ): Promise<PausedExecution | undefined> {
     const found = await this.#paused.findOne({ _id: idOf(tenantId, threadId) });
     if (found === null) return undefined;
-    const stored = Paused.parse(found);
+    const stored = readDocument("paused run", found, Paused, { runId: "runId" });
     return {
       run: pausedRunOfJson(stored.run, { threadId, runId: stored.runId }),
       workflowVersion: stored.workflowVersion,

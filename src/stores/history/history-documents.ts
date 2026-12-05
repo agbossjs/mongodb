@@ -8,7 +8,7 @@ import {
 } from "@agboss/core/stores";
 import { z } from "zod";
 import { guardedActors, type ActorScope } from "../actors/actor-guard.js";
-import { parsedOrUnreadable } from "../unreadable.js";
+import { parsedOrUnreadable, readDocument } from "../unreadable.js";
 
 /**
  * One kept root execution (agbossjs/agboss#483, #1030, #865): its record as JSON text beside the fields
@@ -110,7 +110,12 @@ const Stored = z.object({
 
 /** The record of a document. */
 export const historyRecordOf = (row: unknown): ExecutionHistoryRecord => {
-  const { record, executionId, feedback, anomalies } = Stored.parse(row);
+  const { record, executionId, feedback, anomalies } = readDocument(
+    "execution history record",
+    row,
+    Stored,
+    { executionId: "executionId" },
+  );
   const ids = { executionId };
   const parsed = parsedOrUnreadable("execution history record", record, ids);
   const marks = (what: string, texts: readonly string[] | undefined): unknown[] =>

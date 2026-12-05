@@ -7,7 +7,7 @@ import {
 import { usd } from "@agboss/core/units";
 import { z } from "zod";
 import { messageIdOf, ownerColumnOf } from "../a2a-tasks/a2a-task-documents.js";
-import { parsedOrUnreadable } from "../unreadable.js";
+import { parsedAs, readDocument } from "../unreadable.js";
 
 /**
  * The document of `MongoA2ADirectMessageRepository` (agbossjs/agboss#860): one per accepted direct
@@ -110,8 +110,11 @@ function replyOf(
   }
   if (!completed) throw disagree();
   return {
-    reply: Reply.parse(
-      parsedOrUnreadable("a2a direct message reply", stored.reply, { messageId: stored.messageId }),
+    reply: parsedAs(
+      "a2a direct message reply",
+      stored.reply,
+      { messageId: stored.messageId },
+      Reply,
     ),
     completedAt: stored.completedAt,
   };
@@ -119,7 +122,7 @@ function replyOf(
 
 /** A document read back, parsed: a corrupt one is refused, never read as a message. */
 export function directMessageOf(document: unknown): A2ADirectMessageRecord {
-  const stored = Stored.parse(document);
+  const stored = readDocument("a2a direct message", document, Stored, { messageId: "messageId" });
   return {
     endpoint: stored.endpoint,
     tenantId: stored.tenantId,

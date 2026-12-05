@@ -7,7 +7,7 @@ import {
 } from "@agboss/core/stores";
 import { z } from "zod";
 import { idOf } from "../keys.js";
-import { parsedOrUnreadable } from "../unreadable.js";
+import { parsedOrUnreadable, readDocument } from "../unreadable.js";
 
 /** One stored result: its key's identity, the token it was written under, its JSON as text. */
 export interface ResultDocument {
@@ -37,7 +37,7 @@ const StoredResult = z.object({
 
 /** The replay of a stored document: its result, its token, the step it names (a business key's). */
 export function replayOf<TResult>(key: EffectKey, found: unknown): IdempotencyRunOutcome<TResult> {
-  const stored = StoredResult.parse(found);
+  const stored = readDocument("fenced effect result", found, StoredResult, {});
   const replayedFrom = replayedFromOf(key, {
     fingerprint: stored.fingerprint ?? null,
     origin: stored.origin ?? null,

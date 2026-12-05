@@ -1,6 +1,10 @@
 import { ActorShape, actorIdsOf, rewrittenActors, type ActorMap } from "@agboss/core/stores";
 import type { Document } from "mongodb";
+import { z } from "zod";
 import { Collections } from "../../connection/collections.js";
+import { parsedAs, parsedOrUnreadable } from "../unreadable.js";
+
+const ClosingShape = z.record(z.string(), z.unknown());
 
 /**
  * Where an actor's identity sits in the six actor-bearing collections of MongoDB (agbossjs/agboss#1471, decision 118): per
@@ -32,7 +36,7 @@ function jsonColumn(
 ): { set: Document; ids: readonly string[] } {
   const text = textOf(document[field]);
   if (text === "") return { set: {}, ids: [] };
-  const next = rewrittenActors(shape, JSON.parse(text) as unknown, map);
+  const next = rewrittenActors(shape, parsedOrUnreadable(`stored ${field}`, text, {}), map);
   const nextText = JSON.stringify(next);
   return { set: nextText === text ? {} : { [field]: nextText }, ids: actorIdsOf(shape, next) };
 }
@@ -55,7 +59,7 @@ const pauses: ActorSpec = {
     const ids = [...record.ids];
     const closing = textOf(document.closing);
     if (closing !== "") {
-      const parsed = JSON.parse(closing) as Record<string, unknown>;
+      const parsed = parsedAs("pause closing", closing, {}, ClosingShape);
       if (parsed.answer !== undefined) {
         const answer = rewrittenActors(ActorShape.PauseAnswer, parsed.answer, map);
         const next = JSON.stringify({ ...parsed, answer });

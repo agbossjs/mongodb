@@ -9,7 +9,7 @@ import { z } from "zod";
 import { Collections } from "../connection/collections.js";
 import { MongoConnection } from "../connection/mongodb-connection.js";
 import { idOf } from "./keys.js";
-import { parsedOrUnreadable } from "./unreadable.js";
+import { parsedOrUnreadable, readDocument } from "./unreadable.js";
 import type { DataMap } from "@agboss/core";
 import { MESH_REQUEST_DATA_MAP } from "./erasure/data-maps-calls.js";
 import { erasingBy } from "./erasure/erase-by-map.js";
@@ -115,7 +115,10 @@ export class MongoMeshRequestRepository extends MeshRequestRepository {
   async findByKey(key: MeshRequestKey): Promise<MeshRequestRecord | undefined> {
     const found = await this.#requests.findOne({ _id: idOfKey(key) });
     if (found === null) return undefined;
-    const stored = Stored.parse(found);
+    const stored = readDocument("mesh request", found, Stored, {
+      peer: "peer",
+      idempotencyKey: "idempotencyKey",
+    });
     return {
       tenantId: stored.tenantId,
       peer: stored.peer,

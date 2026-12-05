@@ -9,7 +9,7 @@ import { z } from "zod";
 import { Collections } from "../connection/collections.js";
 import { MongoConnection } from "../connection/mongodb-connection.js";
 import { DUPLICATE_KEY, hasCode, idOf } from "./keys.js";
-import { parsedOrUnreadable } from "./unreadable.js";
+import { parsedAs, readDocument } from "./unreadable.js";
 import type { DataMap } from "@agboss/core";
 import { EXECUTION_TREE_DATA_MAP } from "./erasure/data-maps-trees.js";
 import { erasingBy } from "./erasure/erase-by-map.js";
@@ -91,8 +91,11 @@ export class MongoExecutionTreeRepository extends ExecutionTreeRepository {
     const found = await this.#keys.findOne({ _id: idOf(tree.tenantId, tree.rootExecutionId, key) });
     return found === null
       ? undefined
-      : TreeValue.parse(
-          parsedOrUnreadable("execution tree value", Stored.parse(found).value, { key }),
+      : parsedAs(
+          "execution tree value",
+          readDocument("execution tree value", found, Stored, {}).value,
+          { key },
+          TreeValue,
         );
   }
 

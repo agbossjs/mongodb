@@ -11,7 +11,7 @@ import {
   recordTextOf,
   type PollDocumentFields,
 } from "./pause-poll-fields.js";
-import { parsedOrUnreadable } from "../unreadable.js";
+import { parsedAs } from "../unreadable.js";
 import { idOf } from "../keys.js";
 
 /**
@@ -120,9 +120,8 @@ export function pauseOfDocument(found: unknown): PauseRecord {
       fields: parsed.error.issues.map((issue) => String(issue.path[0])).join(", "),
     });
   const stored = parsed.data;
-  const closing =
-    stored.closing === null ? {} : Fields.parse(parsedOrUnreadable("pause", stored.closing, ids));
-  const created = Fields.parse(parsedOrUnreadable("pause", stored.record, ids));
+  const closing = stored.closing === null ? {} : parsedAs("pause", stored.closing, ids, Fields);
+  const created = parsedAs("pause", stored.record, ids, Fields);
   const record: Record<string, unknown> = {
     ...created,
     ...closing,
