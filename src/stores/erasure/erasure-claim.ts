@@ -1,8 +1,8 @@
-import { ErasureInProgressError, type ExecutionIdentity } from "@agboss/core";
+import { ErasureInProgressError, ExecutionError, type ExecutionIdentity } from "@agboss/core";
 import { erasedFencedOf } from "@agboss/core/stores";
 import type { ClientSession, Db } from "mongodb";
 import { Collections } from "../../connection/collections.js";
-import { treeIdOf } from "../keys.js";
+import { idOf, treeIdOf } from "../keys.js";
 import { fencesOf, type FenceDocument } from "../tree-fence.js";
 import { isStartBlocked } from "./erasure-blocks.js";
 
@@ -11,6 +11,29 @@ interface ExecutionIdDocument {
   _id: string;
   tenantId: string;
   rootExecutionId: string;
+}
+
+/**
+ * Refuses a claim that names another owner's thread (`ExecutionError.ThreadOwnerMismatch`), as PostgreSQL does: the thread
+ * document is the record of who owns a thread (no document, or one with no owner: not another's). Read in the claim's own
+ * transaction; the thread document's owner is written once by its first insert and never changed.
+ */
+async function assertOwnThread(
+  db: Db,
+  session: ClientSession,
+  identity: ExecutionIdentity,
+): Promise<void> {
+  const { tenantId, ownerId, threadId } = identity;
+  if (ownerId === undefined || threadId === undefined) return;
+  const thread = await db
+    .collection<{ _id: string; owner?: string | null }>(Collections.Threads)
+    .findOne({ _id: idOf(tenantId, threadId) }, { session, projection: { owner: 1 } });
+  const owner = thread?.owner ?? null;
+  if (owner !== null && owner !== ownerId)
+    throw new ExecutionError.ThreadOwnerMismatch({
+      message: `Thread "${threadId}" belongs to another owner`,
+      details: { thread: threadId },
+    });
 }
 
 /**
@@ -25,6 +48,7 @@ async function assertClaimable(
 ): Promise<void> {
   const { tenantId, ownerId, threadId } = identity;
   const root = identity.rootExecutionId ?? identity.executionId;
+  await assertOwnThread(db, session, identity);
   if (fence?.erasedAt != null)
     throw erasedFencedOf({
       scopeKey: "claim",

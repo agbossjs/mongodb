@@ -7,6 +7,7 @@ import {
   bindActorRing,
   guardedActors,
   guardedJson,
+  touchedMarkers,
 } from "../../src/stores/actors/actor-guard.js";
 
 /**
@@ -22,8 +23,16 @@ interface Rewrite {
   keyChecks: string[];
 }
 
+const SESSION = { id: "session" } as never;
+/** The marker documents written, by `_id`: what a guarded write and an anonymisation meet on. */
+const touched: string[] = [];
+
 function database(rewrites: readonly Rewrite[]): Db {
   const collection = {
+    updateOne: (filter: { _id: string }) => {
+      touched.push(filter._id);
+      return Promise.resolve({});
+    },
     findOne: (filter: { tenantId: string; keyChecks?: { $nin: string[] } }) => {
       const found = rewrites.find(
         (one) =>
@@ -60,7 +69,9 @@ describe("the actor write guard", () => {
   it("passes a tenant with no rewrite through, the same value, and needs no key", async () => {
     const value = { assignees: ["alice"] };
 
-    expect(await guardedActors({ db: database([]) }, "t", ActorShape.Pause, value)).toBe(value);
+    expect(
+      await guardedActors({ db: database([]), session: SESSION }, "t", ActorShape.Pause, value),
+    ).toBe(value);
   });
 
   it("fails closed with no key once the tenant has a rewrite", async () => {
@@ -68,7 +79,7 @@ describe("the actor write guard", () => {
     expect(actorRingOf(db)).toBeUndefined();
 
     await expect(
-      guardedActors({ db }, "t", ActorShape.Pause, { assignees: [] }),
+      guardedActors({ db, session: SESSION }, "t", ActorShape.Pause, { assignees: ["alice"] }),
     ).rejects.toBeInstanceOf(ActorKeyMissingError);
   });
 
@@ -77,7 +88,7 @@ describe("the actor write guard", () => {
     bindActorRing({ db } as never, ring(["k2"]));
 
     await expect(
-      guardedActors({ db }, "t", ActorShape.Pause, { assignees: ["alice"] }),
+      guardedActors({ db, session: SESSION }, "t", ActorShape.Pause, { assignees: ["alice"] }),
     ).rejects.toBeInstanceOf(ActorKeyMismatchError);
   });
 
@@ -86,7 +97,7 @@ describe("the actor write guard", () => {
     bindActorRing({ db } as never, ring(["k1"]));
 
     const written = await guardedJson(
-      { db },
+      { db, session: SESSION },
       "t",
       ActorShape.Pause,
       JSON.stringify({ assignees: ["alice", "bob"] }),
@@ -94,5 +105,28 @@ describe("the actor write guard", () => {
 
     expect(JSON.parse(written.text)).toEqual({ assignees: ["anon:1", "bob"] });
     expect([...written.ids].sort()).toEqual(["anon:1", "bob"]);
+  });
+
+  it("writes a marker for the actors it names before it reads the rewrites, and none for a value with no actor", async () => {
+    touched.length = 0;
+    const db = database([]);
+
+    await guardedActors({ db, session: SESSION }, "t", ActorShape.Pause, { assignees: [] });
+    expect(touched).toEqual([]);
+
+    await guardedActors({ db, session: SESSION }, "t", ActorShape.Pause, { assignees: ["alice"] });
+    await guardedActors({ db, session: SESSION }, "t", ActorShape.Pause, { assignees: ["alice"] });
+    expect(touched).toHaveLength(2);
+    expect(touched[0]).toBe(touched[1]);
+  });
+
+  it("an anonymisation's marker is the one a write that names the raw actor writes", async () => {
+    touched.length = 0;
+    const db = database([]);
+
+    await touchedMarkers({ db, session: SESSION }, "t", ["alice"]);
+    await guardedActors({ db, session: SESSION }, "t", ActorShape.Transition, "alice");
+
+    expect(touched[0]).toBe(touched[1]);
   });
 });

@@ -149,27 +149,29 @@ export abstract class MongoPauseBase extends PausedExecutionRepository {
     // an Invalid Date would be written as `null` and make the run unreadable on every later read
     for (const [index, pending] of run.pending.entries())
       assertValidInstant(pending.expiresAt, `pending[${String(index)}].expiresAt`, "paused run");
-    // an anonymised actor is never written back (#1471); the ids the run names are what an anonymisation finds it by
-    const guarded = await guardedJson(
-      { db: this.connection.db },
-      run.tenantId,
-      ActorShape.PausedRun,
-      pausedRunJsonOf(run),
-    );
-    await this.#paused.replaceOne(
-      { _id: idOf(run.tenantId, run.threadId) },
-      {
-        tenantId: run.tenantId,
-        threadId: run.threadId,
-        runId: run.runId,
-        run: guarded.text,
-        actorIds: [...guarded.ids],
-        workflowVersion: paused.workflowVersion,
-        configHash: paused.configHash,
-        pausedAt: this.clock.now(),
-      },
-      { upsert: true },
-    );
+    // the guard's read and the write are one transaction (#1471): an anonymisation cannot slip between them
+    await this.connection.inTransaction(async ({ db, session }) => {
+      const guarded = await guardedJson(
+        { db, session },
+        run.tenantId,
+        ActorShape.PausedRun,
+        pausedRunJsonOf(run),
+      );
+      await db.collection<PausedDocument>(Collections.PausedExecutions).replaceOne(
+        { _id: idOf(run.tenantId, run.threadId) },
+        {
+          tenantId: run.tenantId,
+          threadId: run.threadId,
+          runId: run.runId,
+          run: guarded.text,
+          actorIds: [...guarded.ids],
+          workflowVersion: paused.workflowVersion,
+          configHash: paused.configHash,
+          pausedAt: this.clock.now(),
+        },
+        { upsert: true, session },
+      );
+    });
   }
 
   async deleteByTenantIdAndThreadId(tenantId: string, threadId: string): Promise<void> {

@@ -312,9 +312,14 @@ through the fence documents' thread ids as well, so a sweep that removes a threa
 `actorIds`, a multikey index (`by_actor`), written with the document; an anonymisation records the rewrite in
 `agboss_actor_rewrites` first and then rewrites each document that names the id in a transaction of its own. A write that
 still names an anonymised actor is rewritten to the pseudonym in its own transaction, from the rewrites read in the same
-snapshot. One window is not closed by a lock: a write whose transaction began before the rewrite was recorded and commits
-after the anonymisation's last scan can leave the raw id in that one document; the tenant's next anonymisation request for
-the same actor (idempotent) removes it.
+snapshot. A guarded write and an anonymisation of the same actor meet on one document (`agboss_actor_markers`, one per tenant
+and per bucket of 64 of the actor ids: both write it), so a write whose transaction began before the rewrite was recorded
+conflicts with it and runs again on a snapshot that holds the rewrite — no raw id slips through; the price is a write
+conflict, retried, between writes that name actors of the same bucket. The guard's read and the write are one transaction
+at every site (answers, paused runs, pauses, mailboxes, status transitions, history). A mailbox whose recipient is
+anonymised moves to its pseudonym's key and, when one exists already, is merged into it (no notice lost, none delivered twice).
+A claim of an execution id that names another owner's thread is refused (`ThreadOwnerMismatch`); an owner's erasure selects
+its threads by the thread documents' owner alone.
 
 ## Semantics per operation
 

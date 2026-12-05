@@ -4,7 +4,8 @@ import type { Document } from "mongodb";
 import type { MongoConnection } from "../../connection/mongodb-connection.js";
 import { recordedRewrite } from "../erasure/erasure-actors.js";
 import { mailboxIdOf } from "../paused/pause-mailboxes.js";
-import { bindActorRing } from "./actor-guard.js";
+import { mergedMailbox } from "./mailbox-merge.js";
+import { bindActorRing, touchedMarkers } from "./actor-guard.js";
 import { HISTORY_ACTORS, PAUSE_ACTORS, RECORD_ACTORS, type ActorSpec } from "./actor-specs.js";
 
 /**
@@ -63,20 +64,14 @@ async function rewrittenOne(
       recipient: moved,
       _id: mailboxIdOf(String(found.tenantId), String(found.pauseId), moved),
     };
-    if (
-      (await collection.findOne(
-        { _id: target._id },
-        {
-          session,
-          projection: { _id: 1 },
-        },
-      )) !== null
-    )
-      throw new Error(
-        "the mailbox of an anonymised actor's pseudonym exists already: it cannot be merged",
-      );
+    const existing = await collection.findOne({ _id: target._id }, { session });
     await collection.deleteOne({ _id }, { session });
-    await collection.insertOne(target, { session });
+    // the pseudonym's mailbox exists already (a write after the rewrite was recorded): the two become one
+    if (existing === null) await collection.insertOne(target, { session });
+    else
+      await collection.replaceOne({ _id: target._id }, mergedMailbox(existing, target), {
+        session,
+      });
     return true;
   });
 }
@@ -118,14 +113,16 @@ export async function anonymisedIn(
   specs: readonly ActorSpec[],
   request: ActorAnonymisation,
 ): Promise<Readonly<Record<string, number>>> {
-  await connection.inTransaction(({ db, session }) =>
-    recordedRewrite(
+  await connection.inTransaction(async ({ db, session }) => {
+    // the marker first: a guarded write that began before this commits conflicts with it and reads the rewrite (#1471)
+    await touchedMarkers({ db, session }, request.tenantId, [request.actorId]);
+    await recordedRewrite(
       db,
       session,
       request.tenantId,
       request.keyring.rewritesOf(request.tenantId, request.actorId, request.rewrite),
-    ),
-  );
+    );
+  });
   const map = anonymisingMap(request.keyring, request.tenantId, {
     id: request.actorId,
     ...request.rewrite,

@@ -6,9 +6,8 @@ import {
   routeSignatureOf,
   startedMillisecondsOf,
 } from "@agboss/core/stores";
-import type { ClientSession, Db } from "mongodb";
 import { z } from "zod";
-import { guardedActors } from "../actors/actor-guard.js";
+import { guardedActors, type ActorScope } from "../actors/actor-guard.js";
 import { parsedOrUnreadable } from "../unreadable.js";
 
 /**
@@ -132,7 +131,7 @@ export const historyRecordOf = (row: unknown): ExecutionHistoryRecord => {
  * rewrites is never written back — with the ids the guarded record names (`actorIds`, what an anonymisation finds it by).
  */
 export async function guardedSavePipeline(
-  scope: { readonly db: Db; readonly session?: ClientSession | undefined },
+  scope: ActorScope,
   record: ExecutionHistoryRecord,
 ): Promise<readonly Record<string, unknown>[]> {
   const guarded = await guardedActors(scope, record.tenantId, ActorShape.History, record);

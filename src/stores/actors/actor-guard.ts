@@ -7,9 +7,11 @@ import {
   type RewriteBook,
 } from "@agboss/core/stores";
 import type { ActorKeyring } from "@agboss/core";
+import { createHash } from "node:crypto";
 import type { ClientSession, Db } from "mongodb";
 import { Collections } from "../../connection/collections.js";
 import type { MongoConnection } from "../../connection/mongodb-connection.js";
+import { idOf } from "../keys.js";
 
 /**
  * The write guard of the actor-bearing stores on MongoDB (agbossjs/agboss#1471, decision 118): a write that still names an
@@ -30,6 +32,40 @@ export function bindActorRing(connection: MongoConnection, ring: ActorKeyring | 
 /** The key ring bound for `db`'s stores. */
 export const actorRingOf = (db: Db): ActorKeyring | undefined => rings.get(db);
 
+/** Where a guarded write runs: its database and the session of its own transaction. */
+export interface ActorScope {
+  readonly db: Db;
+  readonly session: ClientSession;
+}
+
+/** How many marker documents a tenant's actor ids are spread over: writes naming other ids never meet. */
+const MARKER_BUCKETS = 64;
+
+/** The bucket of an actor id (the raw id's, so a writer and an anonymisation of that id meet on it). */
+const bucketOf = (actorId: string): number =>
+  (createHash("sha256").update(actorId).digest()[0] ?? 0) % MARKER_BUCKETS;
+
+/**
+ * Writes the markers of the actor ids in the caller's transaction (an upsert: a concurrent first insert is a write conflict,
+ * which the driver runs again). A write that names an actor and an anonymisation of it both write the same document, so a
+ * transaction that began before the other committed conflicts with it: either the write reads the rewrite and replaces the
+ * actor, or the anonymisation's scan finds the document the write left.
+ */
+export async function touchedMarkers(
+  scope: ActorScope,
+  tenantId: string,
+  actorIds: readonly string[],
+): Promise<void> {
+  for (const bucket of new Set(actorIds.map(bucketOf)))
+    await scope.db
+      .collection<{ _id: string }>(Collections.ActorMarkers)
+      .updateOne(
+        { _id: idOf(tenantId, String(bucket)) },
+        { $set: { tenantId, bucket }, $inc: { touches: 1 } },
+        { upsert: true, session: scope.session },
+      );
+}
+
 /** What a rewrite document keeps for the guard. */
 interface RewriteFields {
   readonly lookupHash: string;
@@ -39,12 +75,16 @@ interface RewriteFields {
 
 /** `value` of a stored shape with every anonymised actor of the tenant replaced; the same value when there is none. */
 export async function guardedActors<TValue>(
-  scope: { readonly db: Db; readonly session?: ClientSession | undefined },
+  scope: ActorScope,
   tenantId: string,
   shape: ActorShape,
   value: TValue,
 ): Promise<TValue> {
   const { db, session } = scope;
+  const ids = actorIdsOf(shape, value);
+  // a write that names no actor has nothing to guard and meets no anonymisation
+  if (ids.length === 0) return value;
+  await touchedMarkers(scope, tenantId, ids);
   const rewrites = db.collection<RewriteFields & { tenantId: string; keyChecks: string[] }>(
     Collections.ActorRewrites,
   );
@@ -57,7 +97,7 @@ export async function guardedActors<TValue>(
     { session, projection: { _id: 1 } },
   );
   if (unreadable !== null) throw new ActorKeyMismatchError();
-  const hashes = actorIdsOf(shape, value).flatMap((id) => ring.lookupHashesOf(tenantId, id));
+  const hashes = ids.flatMap((id) => ring.lookupHashesOf(tenantId, id));
   if (hashes.length === 0) return value;
   const found = await rewrites
     .find({ tenantId, lookupHash: { $in: hashes } }, { session })
@@ -79,7 +119,7 @@ export async function guardedActors<TValue>(
 
 /** The JSON text of a value of `shape`, guarded; the ids it names (after the guard) beside it. */
 export async function guardedJson(
-  scope: { readonly db: Db; readonly session?: ClientSession | undefined },
+  scope: ActorScope,
   tenantId: string,
   shape: ActorShape,
   text: string,

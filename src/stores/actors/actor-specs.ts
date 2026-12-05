@@ -120,7 +120,10 @@ const history: ActorSpec = {
   collection: Collections.ExecutionHistory,
   rewrite: (document, map) => {
     const record = jsonColumn(document, "record", ActorShape.History, map);
-    return withIds(document, record.set, record.ids);
+    // a compaction writes only a record it read at this revision: one rewritten here is never overwritten by an older read
+    const rev = typeof document.rev === "number" ? document.rev : 0;
+    const set = record.set.record === undefined ? record.set : { ...record.set, rev: rev + 1 };
+    return withIds(document, set, record.ids);
   },
 };
 

@@ -22,6 +22,11 @@ export const Collections = {
   ErasureBlocks: "agboss_erasure_blocks",
   /** An anonymised actor of a tenant by the one-way lookup hash of its id, with its pseudonym (never the id). */
   ActorRewrites: "agboss_actor_rewrites",
+  /**
+   * The markers an anonymisation and a guarded write meet on (#1471): one document per tenant and bucket of actor ids, written by
+   * both, so a write that began before a rewrite was recorded conflicts with it and runs again on a snapshot that holds it.
+   */
+  ActorMarkers: "agboss_actor_markers",
   /** One document per execution id ever handed out (agbossjs/agboss#591): never removed. */
   ExecutionIds: "agboss_execution_ids",
   /** One document per lease scope: the highest token that wrote it (#500). */

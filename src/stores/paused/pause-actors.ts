@@ -1,7 +1,7 @@
 import { ActorShape, actorIdsOf } from "@agboss/core/stores";
 import { PauseStatus, type ActorOpenPause } from "@agboss/core";
 import type { ClientSession, Collection, Db, UpdateFilter } from "mongodb";
-import { guardedActors, guardedJson } from "../actors/actor-guard.js";
+import { guardedActors, guardedJson, type ActorScope } from "../actors/actor-guard.js";
 import type { PauseDocument } from "./pause-documents.js";
 
 /**
@@ -26,7 +26,7 @@ const NO_ACTORS: readonly string[] = [];
 
 /** `closing`'s JSON with its answer guarded: the text, and the ids of the answer. */
 async function guardedClosing(
-  scope: { readonly db: Db; readonly session?: ClientSession | undefined },
+  scope: ActorScope,
   tenantId: string,
   closing: string,
 ): Promise<{ readonly text: string; readonly ids: readonly string[] }> {
@@ -42,7 +42,7 @@ async function guardedClosing(
 
 /** The parts of a pause a write puts, guarded for the tenant, with the ids they name. */
 export async function guardedPauseParts(
-  scope: { readonly db: Db; readonly session?: ClientSession | undefined },
+  scope: ActorScope,
   tenantId: string,
   parts: PauseActorParts,
 ): Promise<GuardedPauseParts> {
@@ -70,7 +70,7 @@ export async function guardedPauseParts(
 
 /** `document` with its actor-bearing parts guarded and its `actorIds` set: what a new pause is stored as. */
 export async function withGuardedActors(
-  scope: { readonly db: Db; readonly session?: ClientSession | undefined },
+  scope: ActorScope,
   document: PauseDocument,
 ): Promise<PauseDocument> {
   const guarded = await guardedPauseParts(scope, document.tenantId, {

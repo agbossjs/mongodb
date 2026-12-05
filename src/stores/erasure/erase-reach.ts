@@ -17,20 +17,15 @@ export interface Reach {
 }
 
 /**
- * The threads an owner provably holds (the core's `thread_owners`): the thread documents that name it as their owner, and
- * the threads of the fence documents its claims wrote — never a thread another collection's document merely names, so a
- * document that claims an owner and a thread of another owner never makes that thread erasable.
+ * The threads an owner provably holds: those its thread documents name as their owner (the authoritative record — a claim
+ * refuses another owner's thread, so every thread an owner runs has one). Never a thread a fence claim or another
+ * collection's document merely names, so nothing a foreign document says makes another owner's thread erasable.
  */
 async function ownedThreadsOf(db: Db, tenantId: string, ownerId: string): Promise<string[]> {
   const records: unknown[] = await db
     .collection(Collections.Threads)
     .distinct("threadId", { tenantId, owner: ownerId });
-  const claims: unknown[] = await db
-    .collection(Collections.TreeFences)
-    .distinct("threadId", { tenantId, ownerId });
-  return [...records, ...claims].filter(
-    (one): one is string => typeof one === "string" && one !== "",
-  );
+  return records.filter((one): one is string => typeof one === "string" && one !== "");
 }
 
 /** The roots, threads and executions a scope reaches. */

@@ -133,33 +133,35 @@ export async function completedIn(
  * step key is logged too).
  */
 export async function savePauseAnswer(
-  db: Db,
+  connection: MongoConnection,
   tenantId: string,
   rootExecutionId: string,
   answer: PauseAnswerRecord,
 ): Promise<void> {
   assertPauseAnswerInstants(answer);
   const _id = idOf(tenantId, rootExecutionId, answer.step.idempotencyKey);
-  const seq = await nextSequence(db, Collections.PauseAnswers);
-  // an anonymised actor is never written back (#1471)
-  const guarded = await guardedJson(
-    { db },
-    tenantId,
-    ActorShape.AnswerRecord,
-    JSON.stringify(answer),
-  );
-  const document = {
-    _id,
-    tenantId,
-    rootExecutionId,
-    askedAt: answer.askedAt,
-    seq,
-    record: guarded.text,
-    actorIds: [...guarded.ids],
-  };
-  await db
-    .collection<typeof document>(Collections.PauseAnswers)
-    .updateOne({ _id }, { $setOnInsert: document }, { upsert: true });
+  const seq = await nextSequence(connection.db, Collections.PauseAnswers);
+  // the guard's read and the write are one transaction (#1471): an anonymisation cannot slip between them
+  await connection.inTransaction(async ({ db, session }) => {
+    const guarded = await guardedJson(
+      { db, session },
+      tenantId,
+      ActorShape.AnswerRecord,
+      JSON.stringify(answer),
+    );
+    const document = {
+      _id,
+      tenantId,
+      rootExecutionId,
+      askedAt: answer.askedAt,
+      seq,
+      record: guarded.text,
+      actorIds: [...guarded.ids],
+    };
+    await db
+      .collection<typeof document>(Collections.PauseAnswers)
+      .updateOne({ _id }, { $setOnInsert: document }, { upsert: true, session });
+  });
 }
 
 /** The stored JSON of a tree's resolved pauses, in the order asked (ties in the order kept). */
@@ -193,27 +195,28 @@ export async function pauseAnswerTextsOf(
  * `replaceOne` takes no `$` operators and would lose `seq`, hence `$set` + `$setOnInsert`.
  */
 export async function markPauseAnswerNotTaken(
-  db: Db,
+  connection: MongoConnection,
   tenantId: string,
   rootExecutionId: string,
   answer: PauseAnswerRecord,
 ): Promise<void> {
   assertPauseAnswerInstants(answer);
   const _id = idOf(tenantId, rootExecutionId, answer.step.idempotencyKey);
-  const seq = await nextSequence(db, Collections.PauseAnswers);
-  const entries = db.collection<{ _id: string }>(Collections.PauseAnswers);
-  const guarded = await guardedJson(
-    { db },
-    tenantId,
-    ActorShape.AnswerRecord,
-    JSON.stringify(answer),
-  );
-  await entries.updateOne(
-    { _id },
-    {
-      $set: { record: guarded.text, actorIds: [...guarded.ids] },
-      $setOnInsert: { tenantId, rootExecutionId, askedAt: answer.askedAt, seq },
-    },
-    { upsert: true },
-  );
+  const seq = await nextSequence(connection.db, Collections.PauseAnswers);
+  await connection.inTransaction(async ({ db, session }) => {
+    const guarded = await guardedJson(
+      { db, session },
+      tenantId,
+      ActorShape.AnswerRecord,
+      JSON.stringify(answer),
+    );
+    await db.collection<{ _id: string }>(Collections.PauseAnswers).updateOne(
+      { _id },
+      {
+        $set: { record: guarded.text, actorIds: [...guarded.ids] },
+        $setOnInsert: { tenantId, rootExecutionId, askedAt: answer.askedAt, seq },
+      },
+      { upsert: true, session },
+    );
+  });
 }

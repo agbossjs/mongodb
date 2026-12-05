@@ -201,14 +201,14 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
     rootExecutionId: string,
     answer: PauseAnswerRecord,
   ): Promise<void> {
-    return writes.savePauseAnswer(this.connection.db, tenantId, rootExecutionId, answer);
+    return writes.savePauseAnswer(this.connection, tenantId, rootExecutionId, answer);
   }
   markPauseAnswerNotTaken(
     tenantId: string,
     rootExecutionId: string,
     answer: PauseAnswerRecord,
   ): Promise<void> {
-    return writes.markPauseAnswerNotTaken(this.connection.db, tenantId, rootExecutionId, answer);
+    return writes.markPauseAnswerNotTaken(this.connection, tenantId, rootExecutionId, answer);
   }
 
   async findPauseAnswersByTenantIdAndRootExecutionId(

@@ -178,6 +178,7 @@ export const Collections: {
     readonly ErasureJobs: "agboss_erasure_jobs";
     readonly ErasureBlocks: "agboss_erasure_blocks";
     readonly ActorRewrites: "agboss_actor_rewrites";
+    readonly ActorMarkers: "agboss_actor_markers";
     readonly ExecutionIds: "agboss_execution_ids";
     readonly FencedEffectMarks: "agboss_fenced_effect_marks";
     readonly FencedEffectResults: "agboss_fenced_effect_results";

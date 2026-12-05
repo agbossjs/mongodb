@@ -181,6 +181,16 @@ export async function appendNotice(
   site: { readonly tenantId: string; readonly pauseId: string },
   planned: PlannedNotice,
 ): Promise<void> {
+  if (session === undefined) {
+    // outside a change's transaction (a test's direct write): the guard and the write are one of its own
+    const own = db.client.startSession();
+    try {
+      await own.withTransaction(() => appendNotice(db, own, site, planned));
+    } finally {
+      await own.endSession();
+    }
+    return;
+  }
   // an anonymised actor is never written back (#1471): the notice and the recipient, guarded
   const scope = { db, session };
   const [notice] = await guardedActors(scope, site.tenantId, ActorShape.Notices, [planned.notice]);
