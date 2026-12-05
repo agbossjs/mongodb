@@ -135,7 +135,7 @@ describe("completeUnlessInterrupted", () => {
     expect(written?.[4]).toStrictEqual({
       session: SESSION,
       returnDocument: "after",
-      projection: { tenantId: 1, threadId: 1 },
+      projection: { tenantId: 1, threadId: 1, runId: 1 },
     });
   });
 

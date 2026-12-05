@@ -62,6 +62,10 @@ function recording(setup: Setup = {}) {
       log.push([name, "deleteMany", ...args]);
       return Promise.resolve({});
     },
+    updateMany: (...args: unknown[]) => {
+      log.push([name, "updateMany", ...args]);
+      return Promise.resolve({});
+    },
     deleteOne: (...args: unknown[]) => {
       log.push([name, "deleteOne", ...args]);
       return Promise.resolve({});
@@ -125,6 +129,13 @@ describe("the memory sweep's commands", () => {
       ],
       [Collections.ExecutionSummaries, "deleteMany", THREAD, { session: SESSION }],
       [Collections.ExecutionRecords, "deleteMany", THREAD, { session: SESSION }],
+      [
+        Collections.ExecutionBuilds,
+        "updateMany",
+        { tenantId: "default", rootExecutionId: { $in: ["run-1"] } },
+        { $set: { status: "gone" } },
+        { session: SESSION },
+      ],
       [
         Collections.Threads,
         "updateOne",

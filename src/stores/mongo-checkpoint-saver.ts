@@ -31,6 +31,9 @@ import { idOf } from "./keys.js";
 import { latestDocumentOf } from "./checkpoints/latest-checkpoint.js";
 import { writeOperationsOf } from "./checkpoints/write-operations.js";
 import { nextSequence } from "./sequence.js";
+import type { DataMap } from "@agboss/core";
+import { CHECKPOINT_DATA_MAP } from "./erasure/data-maps-trees.js";
+import { erasingBy } from "./erasure/erase-by-map.js";
 
 /** `checkpoint` (a copy) with `newVersions` laid over its channel versions. */
 const withVersions = (checkpoint: Checkpoint, newVersions: ChannelVersions): Checkpoint => ({
@@ -48,8 +51,14 @@ const withVersions = (checkpoint: Checkpoint, newVersions: ChannelVersions): Che
  * `MongoPausedExecutionRepository`, a pause survives a restart and is resumed on any instance;
  * recovery continues a `running` tree from its last checkpoint.
  */
-@Injectable({ deps: [MongoConnection] })
+@Injectable({ deps: [MongoConnection], effect: "writes-db" })
 export class MongoCheckpointSaver extends BaseCheckpointSaver {
+  /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
+  static readonly dataMap: DataMap = CHECKPOINT_DATA_MAP;
+
+  /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
+  readonly eraseData = erasingBy(() => this.connection.db, CHECKPOINT_DATA_MAP);
+
   constructor(private readonly connection: MongoConnection) {
     super();
   }

@@ -53,6 +53,12 @@ export interface ExecutionBuildDocument {
   latestSnapshotHash: string;
   latestBuildSequence: number;
   unattestedReason: string | null;
+  /**
+   * The status of the root's record, mirrored in the transaction of every record write (agbossjs/agboss#1465),
+   * so the resting executions are read by `(application, status, latestSnapshotHash, latestBuildSequence)`:
+   * `paused`, `running`, any other status of an ended run, or `gone` when its thread was swept.
+   */
+  status: string;
 }
 
 const text = z.string();

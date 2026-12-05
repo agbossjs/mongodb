@@ -19,7 +19,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { Collections, MongoPausedExecutionRepository } from "../../src/index.js";
 import { pausedRunOfJson } from "../../src/stores/framework-json.js";
 import { idOf } from "../../src/stores/keys.js";
-import { insertPause } from "../../src/stores/paused/pause-documents.js";
+import { insertPause } from "../../src/stores/paused/pause-inserts.js";
 import { mailboxesOf } from "../../src/stores/paused/pause-mailboxes.js";
 import { emptyAll, testDatabase } from "../support/database.js";
 import { currentPausedRun } from "../support/paused-run.js";

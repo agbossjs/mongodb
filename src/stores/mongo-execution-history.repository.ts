@@ -7,6 +7,7 @@ import {
 } from "@agboss/core";
 import {
   compactedRecordOf,
+  endedStatuses,
   historyCursorOf,
   type ExecutionHistorySearch,
   type Page,
@@ -15,7 +16,6 @@ import type { Collection, Filter } from "mongodb";
 import { Collections } from "../connection/collections.js";
 import { MongoConnection } from "../connection/mongodb-connection.js";
 import {
-  ENDED_STATUSES,
   historyRecordOf,
   recordTextOf,
   savePipelineOf,
@@ -23,6 +23,10 @@ import {
 } from "./history/history-documents.js";
 import { searchCommandOf } from "./history/history-search.js";
 import { idOf } from "./keys.js";
+import type { DataMap } from "@agboss/core";
+import { EXECUTION_HISTORY_DATA_MAP } from "./erasure/data-maps-trees.js";
+import { erasingBy } from "./erasure/erase-by-map.js";
+import { assertNotErased } from "./erasure/erasure-guard.js";
 
 export type { HistoryDocument } from "./history/history-documents.js";
 
@@ -42,8 +46,14 @@ const COMPACTION_BATCH = 200;
  * (the simple collation): no `skip()`, and the sort is an index's order. The sweep removes only ended
  * documents, by the `Clock`'s cutoff.
  */
-@Injectable({ deps: [MongoConnection] })
+@Injectable({ deps: [MongoConnection], effect: "writes-db" })
 export class MongoExecutionHistoryRepository extends ExecutionHistoryRepository {
+  /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
+  static readonly dataMap: DataMap = EXECUTION_HISTORY_DATA_MAP;
+
+  /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
+  readonly eraseData = erasingBy(() => this.connection.db, EXECUTION_HISTORY_DATA_MAP);
+
   constructor(private readonly connection: MongoConnection) {
     super();
   }
@@ -59,13 +69,20 @@ export class MongoExecutionHistoryRepository extends ExecutionHistoryRepository 
   async save(record: ExecutionHistoryRecord): Promise<void> {
     // the pipeline is built first: a start that is no instant is a RangeError before any command
     const pipeline = savePipelineOf(record);
-    await this.#history.updateOne(
-      { _id: idOf(record.tenantId, record.executionId) },
-      [...pipeline],
-      {
-        upsert: true,
-      },
-    );
+    // the erased check and the write are one transaction (#1471, D25): an erased tree keeps no history
+    await this.connection.inTransaction(async ({ db, session }) => {
+      await assertNotErased(
+        db,
+        session,
+        { tenantId: record.tenantId, rootExecutionId: record.rootExecutionId },
+        "executionHistory.save",
+      );
+      await this.#history.updateOne(
+        { _id: idOf(record.tenantId, record.executionId) },
+        [...pipeline],
+        { upsert: true, session },
+      );
+    });
   }
 
   async appendFeedback(
@@ -107,7 +124,7 @@ export class MongoExecutionHistoryRepository extends ExecutionHistoryRepository 
           $and: [
             {
               endedAt: { $lt: cutoff },
-              status: { $in: [...ENDED_STATUSES] },
+              status: { $in: [...endedStatuses()] },
               payloadCompacted: false,
               feedbackCount: 0,
               anomalyCount: 0,

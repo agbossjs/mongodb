@@ -66,7 +66,7 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
   [Collections.ExecutionBuilds]: [
     {
       name: "by_latest",
-      key: up("application", "latestSnapshotHash", "latestBuildSequence"),
+      key: up("application", "status", "latestSnapshotHash", "latestBuildSequence"),
     },
     { name: "by_application_root", key: up("application", "tenantId", "rootExecutionId") },
   ],

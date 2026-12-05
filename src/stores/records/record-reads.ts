@@ -59,23 +59,6 @@ export async function recordsByStatus(
   return oldest(db, { status, seq: { $gt: from } }, limit);
 }
 
-/** Original (not replayed) records of a prompt version, a run in flight left out. */
-export const recordsByVersion = (
-  db: Db,
-  workflow: string,
-  promptVersion: string,
-  limit: number,
-): Promise<Turn[]> =>
-  oldest(
-    db,
-    { workflow: workflow, promptVersion, replayOf: null, status: { $ne: "running" } },
-    limit,
-  );
-
-/** The newest `limit` original answered records of a workflow, oldest first. */
-export const recentOriginalRecords = (db: Db, workflow: string, limit: number): Promise<Turn[]> =>
-  newest(db, { workflow: workflow, replayOf: null, status: "answered" }, limit);
-
 /** The default size of a page of `findByStatus`, as recovery reads it. */
 const STATUS_PAGE_LIMIT = 100;
 

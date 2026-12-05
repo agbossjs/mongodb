@@ -29,7 +29,8 @@ const recordOf = (
   tenantId = "races",
   startedAt = START,
 ): ExecutionHistoryRecord => {
-  const { endedAt: _ended, ...rest } = historyJson as Record<string, unknown>;
+  const rest: Record<string, unknown> = { ...historyJson };
+  Reflect.deleteProperty(rest, "endedAt");
   return {
     ...rest,
     executionId,
@@ -41,7 +42,7 @@ const recordOf = (
     feedback: [],
     anomalies: [],
     retrievals: [],
-  } as unknown as ExecutionHistoryRecord;
+  } as never;
 };
 
 const entry = (comment: string) => ({

@@ -2,6 +2,7 @@ import type { ClientSession, Collection, Db } from "mongodb";
 import { z } from "zod";
 import { Collections } from "../../connection/collections.js";
 import type { MongoConnection } from "../../connection/mongodb-connection.js";
+import { mirroredGone } from "../builds/build-mirror.js";
 import { idOf } from "../keys.js";
 import { forgottenStatus } from "../status-log.js";
 import type { RecordDocument } from "./record-documents.js";
@@ -74,6 +75,7 @@ async function deleteRowsOf(
     .collection(Collections.ExecutionSummaries)
     .deleteMany({ tenantId, threadId }, { session });
   await records.deleteMany({ tenantId, threadId }, { session });
+  await mirroredGone(db, session, tenantId, runs);
   // a thread with an owner stays as a tombstone; one with none goes whole
   const kept = await threadsOf(db).updateOne(
     { _id, owner: { $ne: null } },

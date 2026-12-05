@@ -7,7 +7,10 @@
  * write are ordered by the one document both write: the loser waits or is run again, never both win.
  */
 import {
+  ErasureInProgressError,
+  ErasureKind,
   ExecutionError,
+  HoldReason,
   IdempotencyRunStatus,
   InterruptMode,
   StoreClock,
@@ -73,7 +76,11 @@ const settledWithin = (promise: Promise<unknown>, ms: number): Promise<boolean> 
       () => true,
       () => true,
     ),
-    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms)),
+    new Promise<boolean>((resolve) => {
+      setTimeout(() => {
+        resolve(false);
+      }, ms);
+    }),
   ]);
 
 const rejection = (promise: Promise<unknown>): Promise<unknown> =>
@@ -248,5 +255,103 @@ describe("a crash between the mark and the write", () => {
     expect(await one.leases.isCancelRequested(tree("abort"))).toBe(false);
     await one.leases.requestCancel(tree("abort"));
     expect(await one.leases.isCancelRequested(tree("abort"))).toBe(true);
+  });
+});
+
+describe("a reclaim under a framework hold", () => {
+  it("carries the fence to the new token: a write with the old token is refused, and so is one with the new", async () => {
+    const store = storeClock();
+    const one = await instance("instance-1", store);
+    const lease = leased(await one.leases.acquire(TENANT, "held", LEASE));
+    await one.leases.raiseFrameworkHold(tree("held"), { reason: HoldReason.NoCompatibleBuild });
+    const again = leased(await one.leases.reclaim(lease, LEASE));
+
+    expect(again.token).toBe(lease.token + 1);
+    expect((await one.leases.pauseOf(tree("held"))).fencedThroughToken).toBe(again.token);
+    for (const stale of [lease, again]) {
+      const refused = await rejection(
+        one.effects.runOnce(keyOf(stale, `w${String(stale.token)}`), () => ({ r: 1 })),
+      );
+      expect(refused).toMatchObject({ code: "execution.paused.fenced" });
+    }
+  });
+});
+
+describe("an erased tree", () => {
+  it("refuses every fenced write, an undo's too, and its erasedAt is never unset", async () => {
+    const store = storeClock();
+    const one = await instance("instance-1", store);
+    const lease = leased(await one.leases.acquire(TENANT, "gone", LEASE));
+    expect(await one.leases.markErased({ ...tree("gone"), ownerId: "o", threadId: "t" })).toBe(
+      true,
+    );
+    expect(await one.leases.markErased(tree("gone"))).toBe(false);
+
+    const refused = await rejection(one.effects.runOnce(keyOf(lease, "w"), () => ({ r: 1 })));
+    expect(refused).toBeInstanceOf(ExecutionError.Erased);
+    await one.leases.requestCancel(tree("gone"));
+    await one.leases.unpause(tree("gone"));
+    const page = await one.leases.treesOfScope(
+      { kind: ErasureKind.Owner, tenantId: TENANT, ownerId: "o" },
+      { limit: 5 },
+    );
+    expect(page.items).toEqual([
+      expect.objectContaining({ rootExecutionId: "gone", isErased: true }),
+    ]);
+  });
+
+  it("a claim of an id of an erased tree is refused, and one under a blocking erasure is ErasureInProgress", async () => {
+    const store = storeClock();
+    const one = await instance("instance-1", store);
+    await one.leases.markErased({ ...tree("e"), threadId: "th" });
+    await expect(
+      one.leases.claimExecutionId({
+        executionId: "e-child",
+        tenantId: TENANT,
+        rootExecutionId: "e",
+      }),
+    ).rejects.toBeInstanceOf(ExecutionError.Erased);
+    await one.leases.openErasure({
+      jobId: "j1",
+      selector: { kind: ErasureKind.Owner, tenantId: TENANT, ownerId: "own" },
+      options: "{}",
+    });
+    await expect(
+      one.leases.claimExecutionId({ executionId: "x", tenantId: TENANT, ownerId: "own" }),
+    ).rejects.toBeInstanceOf(ErasureInProgressError);
+    expect(
+      await one.leases.claimExecutionId({ executionId: "y", tenantId: TENANT, ownerId: "other" }),
+    ).toBe(true);
+    expect(
+      await one.leases.claimExecutionId({ executionId: "y", tenantId: TENANT, ownerId: "other" }),
+    ).toBe(false);
+  });
+
+  it("jobs: one unfinished job per selector, a claim by epoch, a cancel in phase 1 only, a finish releases the block", async () => {
+    const store = storeClock();
+    const one = await instance("instance-1", store);
+    const selector = { kind: ErasureKind.Thread, tenantId: TENANT, threadId: "th" } as const;
+    const job = await one.leases.openErasure({ jobId: "a", selector, options: "{}" });
+    expect((await one.leases.openErasure({ jobId: "b", selector, options: "{}" })).jobId).toBe("a");
+    expect(job.status).toBe("blocked");
+    const claimed = await one.leases.claimErasure("a", LEASE);
+    expect(claimed?.epoch).toBe(1);
+    expect(await one.leases.claimErasure("a", LEASE)).toBeUndefined();
+    expect(
+      await one.leases.saveErasureState(
+        claimed as never,
+        { status: "erasing" as never, state: "{}" },
+        LEASE,
+      ),
+    ).toBe(true);
+    expect(await one.leases.cancelErasure("a")).toMatchObject({
+      kind: "refused",
+      status: "erasing",
+    });
+    expect(await one.leases.finishErasure(claimed as never, "{}")).toBe(true);
+    expect(
+      await one.leases.claimExecutionId({ executionId: "z", tenantId: TENANT, threadId: "th" }),
+    ).toBe(true);
+    expect(await one.leases.cancelErasure("nobody")).toEqual({ kind: "unknown" });
   });
 });

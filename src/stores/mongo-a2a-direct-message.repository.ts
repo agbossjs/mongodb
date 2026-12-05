@@ -18,6 +18,9 @@ import {
 import { directMessagesOf, directSavedIn } from "./a2a-direct-messages/a2a-direct-message-save.js";
 import { sweptIn } from "./a2a-direct-messages/a2a-direct-message-sweep.js";
 import { DUPLICATE_KEY, hasCode } from "./keys.js";
+import type { DataMap } from "@agboss/core";
+import { A2A_DIRECT_MESSAGE_DATA_MAP } from "./erasure/data-maps-calls.js";
+import { erasingBy } from "./erasure/erase-by-map.js";
 
 /** How often a save that lost an insert race to a commit is read again (then it rejects). */
 const SAVE_ATTEMPTS = 3;
@@ -52,8 +55,14 @@ function checkedLimit(limit: number): number {
  *
  * Listed in `@Application({ providers })` beside `MongoA2ATaskRepository`, with `mongodbUrl`.
  */
-@Injectable({ deps: [MongoConnection] })
+@Injectable({ deps: [MongoConnection], effect: "writes-db" })
 export class MongoA2ADirectMessageRepository extends A2ADirectMessageRepository {
+  /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
+  static readonly dataMap: DataMap = A2A_DIRECT_MESSAGE_DATA_MAP;
+
+  /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
+  readonly eraseData = erasingBy(() => this.connection.db, A2A_DIRECT_MESSAGE_DATA_MAP);
+
   static override readonly store: StoreDescriptor = { backend: "mongodb" };
 
   constructor(private readonly connection: MongoConnection) {

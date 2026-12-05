@@ -147,10 +147,18 @@ export const SHARDS = {
     ],
     contracts: ["executionRecord"],
   },
+  // the erasure of the lease store (agbossjs/agboss#1469, #1471): one unfinished job per selector, the runner's epoch and
+  // lease, a cancel in phase 1 only, the claim refused by a block and by `erasedAt`, the irreversible `erasedAt`, the
+  // erasure by the data map, and the guard every payload write takes in its own transaction
+  erasure: {
+    mutate: ["src/stores/erasure/erasure-*.ts", "src/stores/erasure/erase-by-map.ts"],
+    tests: [CONFORMANCE, "tests/stores/{erasure*,tree-fence-faults}.test.ts"],
+    contracts: ["executionLease"],
+  },
   // the build and snapshot store (agbossjs/agboss#1465): a rank drawn once per build under a unique index, a stamp
   // that moves a root's latest build up only, the snapshot sweep serialised against a start by the guard documents
   builds: {
-    mutate: ["src/stores/builds/build-store.ts", "src/stores/builds/build-documents.ts"],
+    mutate: ["src/stores/builds/*.ts"],
     tests: [CONFORMANCE, "tests/stores/build-store*.test.ts"],
     contracts: ["executionRecord"],
   },
@@ -220,6 +228,7 @@ export const SHARDS = {
     mutate: [
       "src/connection/migrate.ts",
       "src/connection/schema.ts",
+      "src/connection/schema-indexes.ts",
       "src/connection/schema-version.ts",
       "src/connection/collections.ts",
       "src/connection/live-leases.ts",

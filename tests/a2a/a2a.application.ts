@@ -20,6 +20,7 @@ import {
   WorkflowStart,
   type BudgetHandler,
   type ExecutionStartEvent,
+  AllowInProcessState,
 } from "@agboss/core";
 import { A2AEndpoint } from "@agboss/core/a2a";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
@@ -30,6 +31,9 @@ import { StopBatchWorkflow, StopItemWorkflow } from "../fixtures/stop/stop.appli
 /** The executions every instance of the test started, by execution id. */
 export const started: string[] = [];
 
+@AllowInProcessState({
+  reason: "the test counts the executions every instance of this process started",
+})
 @Observer()
 export class StartCounter {
   onExecutionStart(event: ExecutionStartEvent): void {

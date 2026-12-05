@@ -17,12 +17,12 @@ import { idOf } from "../../src/stores/keys.js";
 import historyJson from "./history-record.json" with { type: "json" };
 
 const START = "2026-01-05T09:00:00.000Z";
-const RECORD = {
+const RECORD: ExecutionHistoryRecord = {
   ...historyJson,
   feedback: [],
   anomalies: [],
   retrievals: [],
-} as unknown as ExecutionHistoryRecord;
+} as never;
 const ID = idOf(RECORD.tenantId, RECORD.executionId);
 
 /** A repository on a fake collection that logs every command and answers with `results`. */
@@ -44,6 +44,7 @@ function recording(results: { updated?: object; found?: object[]; count?: number
       log.push(["updateOne", ...args]);
       return Promise.resolve(results.updated ?? { matchedCount: 1, modifiedCount: 1 });
     },
+    findOne: () => Promise.resolve(null),
     countDocuments: (...args: unknown[]) => {
       log.push(["countDocuments", ...args]);
       return Promise.resolve(results.count ?? 0);
@@ -61,7 +62,14 @@ function recording(results: { updated?: object; found?: object[]; count?: number
       return cursor;
     },
   };
-  const connection = { db: { collection: () => collection }, ping: () => Promise.resolve() };
+  const db = { collection: () => collection };
+  const connection = {
+    db,
+    ping: () => Promise.resolve(),
+    // the erased check and the write run in one transaction (#1471): the fake runs the work at once
+    inTransaction: (work: (transaction: unknown) => Promise<unknown>) =>
+      work({ db, session: { id: "session" } }),
+  };
   return { history: new MongoExecutionHistoryRepository(connection as never), log };
 }
 
@@ -73,22 +81,24 @@ describe("the history store's commands", () => {
       feedback: [{ recordedAt: START, score: 1, kind: "k", tags: [] }],
       anomalies: [{ code: "slow", markedAt: START }],
     });
-    expect(log).toHaveLength(1);
-    const [name, filter, pipeline, options] = log[0] as [string, object, object[], object];
+    // the erased check (the tree's fence written, then read) and the write are one transaction
+    expect(log).toHaveLength(2);
+    expect(log[0]?.[0]).toBe("updateOne");
+    const [name, filter, pipeline, options] = log[1] as [string, object, object[], object];
     expect(name).toBe("updateOne");
     expect(filter).toEqual({ _id: ID });
-    expect(options).toEqual({ upsert: true });
+    expect(options).toEqual({ upsert: true, session: { id: "session" } });
     const set = (pipeline[0] as { $set: Record<string, unknown> }).$set;
-    expect(set["feedback"]).toEqual({
+    expect(set.feedback).toEqual({
       $ifNull: [
         "$feedback",
         { $literal: [JSON.stringify({ recordedAt: START, score: 1, kind: "k", tags: [] })] },
       ],
     });
-    expect(set["anomalyCodes"]).toEqual({ $ifNull: ["$anomalyCodes", { $literal: ["slow"] }] });
-    expect(set["startedMs"]).toEqual({ $ifNull: ["$startedMs", Date.parse(RECORD.startedAt)] });
-    expect(set["startedAt"]).toEqual({ $ifNull: ["$startedAt", new Date(RECORD.startedAt)] });
-    expect(set["rev"]).toEqual({ $add: [{ $ifNull: ["$rev", 0] }, 1] });
+    expect(set.anomalyCodes).toEqual({ $ifNull: ["$anomalyCodes", { $literal: ["slow"] }] });
+    expect(set.startedMs).toEqual({ $ifNull: ["$startedMs", Date.parse(RECORD.startedAt)] });
+    expect(set.startedAt).toEqual({ $ifNull: ["$startedAt", new Date(RECORD.startedAt)] });
+    expect(set.rev).toEqual({ $add: [{ $ifNull: ["$rev", 0] }, 1] });
     expect(pipeline[1]).toEqual({
       $set: { feedbackCount: { $size: "$feedback" }, anomalyCount: { $size: "$anomalies" } },
     });
@@ -98,8 +108,8 @@ describe("the history store's commands", () => {
     const set = (
       savePipelineOf({ ...RECORD, threadId: "$thread" })[0] as { $set: Record<string, unknown> }
     ).$set;
-    expect(set["threadId"]).toEqual({ $literal: "$thread" });
-    expect(set["record"]).toEqual({ $literal: recordTextOf({ ...RECORD, threadId: "$thread" }) });
+    expect(set.threadId).toEqual({ $literal: "$thread" });
+    expect(set.record).toEqual({ $literal: recordTextOf({ ...RECORD, threadId: "$thread" }) });
   });
 
   it("save refuses a start that is no instant before any command", async () => {

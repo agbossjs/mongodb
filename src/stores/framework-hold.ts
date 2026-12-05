@@ -1,5 +1,4 @@
 import {
-  HoldReason,
   type FrameworkHold,
   type FrameworkHoldRequest,
   type HeldTree,
@@ -11,6 +10,7 @@ import {
 import type { Document, Filter } from "mongodb";
 import { z } from "zod";
 import { treeIdOf } from "./keys.js";
+import { heldCursorOf, heldCursorParsed } from "@agboss/core/stores";
 import { HoldFields, holdOf } from "./hold-fields.js";
 import { lockedRootToken, logged, sessionOf, type MarkScope } from "./lease-marks.js";
 import { fencesOf, seedStages, type FenceDocument, type Tree } from "./tree-fence.js";
@@ -153,21 +153,3 @@ export async function heldTreesOf(scope: MarkScope, query: HeldTreeQuery): Promi
     ...(trees.length > query.limit && last !== undefined ? { next: heldCursorOf(last) } : {}),
   };
 }
-
-/** The cursor of a held tree: its keyset. TODO(core-export): `heldCursorOf` of `@agboss/core/stores`, the core's text. */
-const heldCursorOf = (tree: Pick<HeldTree, "tenantId" | "rootExecutionId">): string =>
-  JSON.stringify([tree.tenantId, tree.rootExecutionId]);
-
-/** The tenant and root a cursor names; an unreadable one is none (the listing starts over). TODO(core-export): `heldCursorParsed`. */
-function heldCursorParsed(cursor: string | undefined): Tree | undefined {
-  const parsed = z.tuple([z.string(), z.string()]).safeParse(safeJson(cursor));
-  return parsed.success ? { tenantId: parsed.data[0], rootExecutionId: parsed.data[1] } : undefined;
-}
-
-const safeJson = (text: string | undefined): unknown => {
-  try {
-    return JSON.parse(text ?? "");
-  } catch {
-    return undefined;
-  }
-};

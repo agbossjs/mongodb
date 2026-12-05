@@ -1,4 +1,4 @@
-import { Injectable, StoreClock } from "@agboss/core";
+import { Injectable, StoreClock, AllowInProcessState } from "@agboss/core";
 import {
   OutboundCallRepository,
   pendingOutboundCallOf,
@@ -37,6 +37,9 @@ import {
 import { nextSequence } from "./sequence.js";
 import { pageLimitOf, seqOfCursor } from "./outbound-call-pages.js";
 import { assertKeyAtEntry } from "./key-entry.js";
+import type { DataMap } from "@agboss/core";
+import { OUTBOUND_CALL_DATA_MAP } from "./erasure/data-maps-calls.js";
+import { erasingBy } from "./erasure/erase-by-map.js";
 
 /** A page's last document's place in the record order (agbossjs/agboss#825), checked: documents are never trusted. */
 const SeqOf = z.object({ seq: z.number().int().positive() });
@@ -54,8 +57,18 @@ const SeqOf = z.object({ seq: z.number().int().positive() });
  * `leaseStateOf` locks the lease and closes an expired one in the same transaction. The order
  * recorded is a sequence drawn before the transaction. Listed with `MongoExecutionLeaseRepository`.
  */
-@Injectable({ deps: [MongoConnection, StoreClock] })
+@AllowInProcessState({
+  reason:
+    "calls of one instance on one key run in call order (local-order.ts): a per-process queue, the guarantee across instances is the transaction",
+})
+@Injectable({ deps: [MongoConnection, StoreClock], effect: "writes-db" })
 export class MongoOutboundCallRepository extends OutboundCallRepository {
+  /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
+  static readonly dataMap: DataMap = OUTBOUND_CALL_DATA_MAP;
+
+  /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
+  readonly eraseData = erasingBy(() => this.connection.db, OUTBOUND_CALL_DATA_MAP);
+
   /** One transactional backend with the other MongoDB stores (agbossjs/agboss#526). */
   static override readonly store: StoreDescriptor = { backend: "mongodb" };
 

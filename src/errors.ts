@@ -233,13 +233,8 @@ export class MongoSchemaTooNewError extends AGBossError {
   }
 }
 
-/** What `MongoSchemaIncompatibleError` found: the baseline the database holds and this package's. */
-export interface MongoSchemaIncompatibleErrorOptions {
-  /** The name of the baseline the database was made from (0.1.1's, `baseline_0_1_1`). */
-  readonly found: string;
-  /** The name of the baseline this package ships. */
-  readonly expected: string;
-}
+/** What `MongoSchemaIncompatibleError` found: `found`, the baseline the database holds (0.1.1's, `baseline_0_1_1`), and `expected`, this package's. */
+export type MongoSchemaIncompatibleErrorOptions = Readonly<{ found: string; expected: string }>;
 
 /**
  * The database holds the schema of another release of this package: it was made from another baseline

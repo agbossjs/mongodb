@@ -42,7 +42,7 @@ describe("channel polling", () => {
 
   it("of several instances claiming at once exactly one wins, and the claim hides the poll", async () => {
     const stores = Array.from({ length: 4 }, () => storeOn());
-    await scheduled(stores[0] as MongoPausedExecutionRepository);
+    await scheduled(stores[0] ?? storeOn());
     const until = new Date(TEN.getTime() + 30_000);
     const claims = await Promise.all(
       stores.map((store, index) =>
@@ -161,7 +161,6 @@ async function database_notices(kind: string): Promise<number> {
     .db.collection(Collections.PauseNotices)
     .find({})
     .toArray();
-  return boxes.flatMap((box) =>
-    (box["notices"] as { kind: string }[]).filter((n) => n.kind === kind),
-  ).length;
+  return boxes.flatMap((box) => (box.notices as { kind: string }[]).filter((n) => n.kind === kind))
+    .length;
 }

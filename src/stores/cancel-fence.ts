@@ -2,6 +2,7 @@ import { InterruptMode } from "@agboss/core";
 import {
   cancelFencedOf,
   cancelTreeOf,
+  erasedFencedOf,
   pauseFencedOf,
   stopFencedOf,
   type EffectKey,
@@ -60,6 +61,7 @@ export async function markCancel(scope: MarkScope, tree: Tree, write: MarkWrite)
 
 /** What the fences of a write read of its tree's fence document. */
 const FenceMarks = z.object({
+  erasedAt: z.date().nullish(),
   cancelRequestedAt: z.date().optional(),
   stopMode: z.enum(InterruptMode).optional(),
   fencedThroughToken: z.number().int().optional(),
@@ -82,6 +84,8 @@ export async function checkCancel(db: Db, session: ClientSession, key: EffectKey
     session,
   });
   const row = FenceMarks.parse(await fencesOf(db).findOne(filter, { session }));
+  // an erased tree refuses every fenced write, an undo's too, before any other check (#1471, ADR-0037)
+  if (row.erasedAt != null) throw erasedFencedOf(key);
   const fenced = row.fencedThroughToken;
   if (fenced !== undefined && (await isStale(db, session, key, tree, fenced)))
     throw pauseFencedOf(key);

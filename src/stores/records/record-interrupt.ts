@@ -3,7 +3,6 @@ import { z } from "zod";
 import { Collections } from "../../connection/collections.js";
 import type { MongoConnection } from "../../connection/mongodb-connection.js";
 import { treeIdOf } from "../keys.js";
-import type { LeaseDocument } from "../lease-documents.js";
 import { COUNT_CHECK, fencesOf, seedStages } from "../tree-fence.js";
 import { completedIn, type CompleteWrite } from "./record-writes.js";
 import type { RecordDocument } from "./record-documents.js";

@@ -27,13 +27,12 @@ import {
 } from "../../src/stores/paused/pause-delivery.js";
 import {
   fieldsOf,
-  findOrCreatePause,
-  insertPause,
   listingFieldsOf,
   pauseIdOf,
   pauseOfDocument,
   writtenFieldsOf,
 } from "../../src/stores/paused/pause-documents.js";
+import { findOrCreatePause, insertPause } from "../../src/stores/paused/pause-inserts.js";
 import {
   assertPauseFilter,
   dueBy,

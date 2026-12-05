@@ -42,6 +42,7 @@ jobs:
             execution-tree,
             execution-history,
             builds,
+            erasure,
             checkpoints,
             settings,
             cli,

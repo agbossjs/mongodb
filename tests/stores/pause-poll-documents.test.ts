@@ -25,9 +25,11 @@ import {
   pollDueAt,
   unshiftedFor,
 } from "../../src/stores/paused/pause-guards.js";
-import { dueForPoll } from "../../src/stores/paused/pause-scans.js";
+import { dueForPoll } from "../../src/stores/paused/pause-poll-scans.js";
 import { pauseOf } from "../support/pauses.js";
 
+/** What a change that did not happen reads as: a pause no assertion below matches. */
+const ABSENT = pauseOf("absent");
 const NINE = new Date("2026-01-05T09:00:00.000Z");
 const TEN = new Date("2026-01-05T10:00:00.000Z");
 const ELEVEN = new Date("2026-01-05T11:00:00.000Z");
@@ -44,7 +46,7 @@ function documentOf(pause: PauseRecord): Record<string, unknown> {
         Object.entries(pauseOf(pause.pauseId, pause.stepKey)).map(([k, v]) => [k, v]),
       ),
     ),
-    closing: $set["closing"] ?? null,
+    closing: $set.closing ?? null,
   };
 }
 
@@ -67,7 +69,7 @@ describe("agbossjs/agboss#1492: a pause's poll in its document", () => {
   it("a claim writes the token, the time and one more attempt", () => {
     const claimed = claimPollChange(sent(), TEN, { token: "tok", until: ELEVEN })?.pause;
     expect(claimed).toBeDefined();
-    expect(fieldsOf(claimed as PauseRecord)).toMatchObject({
+    expect(fieldsOf(claimed ?? ABSENT)).toMatchObject({
       pollClaimedUntil: ELEVEN,
       pollClaimToken: "tok",
       pollAttempts: 1,
@@ -75,13 +77,13 @@ describe("agbossjs/agboss#1492: a pause's poll in its document", () => {
   });
 
   it("a reschedule gives the claim back, keeps the reference and writes the failures", () => {
-    const claimed = claimPollChange(sent(), TEN, { token: "tok", until: ELEVEN })
-      ?.pause as PauseRecord;
-    const next = reschedulePollChange(claimed, "tok", {
-      at: TEN,
-      nextPollAt: ELEVEN,
-      failures: 2,
-    })?.pause as PauseRecord;
+    const claimed = claimPollChange(sent(), TEN, { token: "tok", until: ELEVEN })?.pause ?? ABSENT;
+    const next =
+      reschedulePollChange(claimed, "tok", {
+        at: TEN,
+        nextPollAt: ELEVEN,
+        failures: 2,
+      })?.pause ?? ABSENT;
     expect(next.externalRef).toBe("ref-1");
     expect(fieldsOf(next)).toMatchObject({
       nextPollAt: ELEVEN,
@@ -96,8 +98,7 @@ describe("agbossjs/agboss#1492: a pause's poll in its document", () => {
   });
 
   it("an answer found clears every poll field and closes the pause as DecidedOnPoll", () => {
-    const claimed = claimPollChange(sent(), TEN, { token: "tok", until: ELEVEN })
-      ?.pause as PauseRecord;
+    const claimed = claimPollChange(sent(), TEN, { token: "tok", until: ELEVEN })?.pause ?? ABSENT;
     const resolved = resolveOnPollChange(
       claimed,
       "tok",
@@ -107,7 +108,7 @@ describe("agbossjs/agboss#1492: a pause's poll in its document", () => {
     );
     expect(resolved?.pause.status).toBe(PauseStatus.Resolved);
     expect(resolved?.pause.resolution).toBe(PauseResolution.DecidedOnPoll);
-    expect(fieldsOf(resolved?.pause as PauseRecord)).toMatchObject({
+    expect(fieldsOf(resolved?.pause ?? ABSENT)).toMatchObject({
       nextPollAt: null,
       pollClaimedUntil: null,
       pollClaimToken: null,
@@ -148,18 +149,18 @@ describe("agbossjs/agboss#1492: a pause's poll in its document", () => {
       expiresAt: TEN,
       maxExpiresAt: ELEVEN,
     };
-    const shifted = holdShiftChange(before, { delta: 60_000, heldAt: NINE, holdEpoch: 1 })
-      ?.pause as PauseRecord;
+    const shifted =
+      holdShiftChange(before, { delta: 60_000, heldAt: NINE, holdEpoch: 1 })?.pause ?? ABSENT;
     const written = writtenFieldsOf(before, shifted) as { $set: Record<string, unknown> };
-    expect(written.$set["shiftedHoldEpoch"]).toBe(1);
-    expect(written.$set["expiresAt"]).toEqual(new Date(TEN.getTime() + 60_000));
-    expect(JSON.parse(written.$set["record"] as string)).toMatchObject({
+    expect(written.$set.shiftedHoldEpoch).toBe(1);
+    expect(written.$set.expiresAt).toEqual(new Date(TEN.getTime() + 60_000));
+    expect(JSON.parse(written.$set.record as string)).toMatchObject({
       maxExpiresAt: new Date(ELEVEN.getTime() + 60_000).toISOString(),
     });
-    expect(JSON.parse(written.$set["record"] as string)).not.toHaveProperty("shiftedHoldEpoch");
+    expect(JSON.parse(written.$set.record as string)).not.toHaveProperty("shiftedHoldEpoch");
     const expired: PauseRecord = { ...pauseOf("p"), expiresAt: NINE };
-    const markedOnly = holdShiftChange(expired, { delta: 1, heldAt: TEN, holdEpoch: 1 })
-      ?.pause as PauseRecord;
+    const markedOnly =
+      holdShiftChange(expired, { delta: 1, heldAt: TEN, holdEpoch: 1 })?.pause ?? ABSENT;
     expect(writtenFieldsOf(expired, markedOnly)).not.toHaveProperty("$set.record");
   });
 });

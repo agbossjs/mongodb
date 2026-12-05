@@ -25,6 +25,14 @@ const NON_SHARDED_SRC: Readonly<Record<string, string>> = {
     "`MongoDriver`'s options and the settings they resolve to, read once at start: wiring, no money-path decision (the settings' refusals are pure unit tests)",
   "src/connection/driver-settings.ts":
     "the driver's resolved settings read as connection settings: a zod parse and a mapping, once at start; tests/connection/driver-settings.test.ts pins each refusal",
+  "src/stores/erasure/data-map-builders.ts":
+    "shorthand for writing the data maps: the kinds, actions and keys, and a collection read from its fields by kind; no write, no claim",
+  "src/stores/erasure/data-maps-calls.ts":
+    "the data maps of the call, limit and A2A stores: declarations the data-map contract checks against the real collections; no logic",
+  "src/stores/erasure/data-maps-records.ts":
+    "the data maps of the record, ledger and pause stores: declarations the data-map contract checks against the real collections; no logic",
+  "src/stores/erasure/data-maps-trees.ts":
+    "the data maps of the lease, tree, checkpoint, history and queue stores: declarations the data-map contract checks against the real collections; no logic",
   "src/stores/bundles.ts":
     "the store classes as two lists for `@Application({ providers })`: imports and arrays, no logic",
   // append-only logs and last-write stores: no once-only claim, no compare-and-set

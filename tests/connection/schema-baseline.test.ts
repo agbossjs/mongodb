@@ -18,7 +18,7 @@ const dbWith = (document: unknown, reads: unknown[] = []): Db =>
         return Promise.resolve(document);
       },
     }),
-  }) as unknown as Db;
+  }) as never;
 
 describe("agbossjs/mongodb#55: the baseline of the schema", () => {
   it("is named baseline_0_1_2", () => {

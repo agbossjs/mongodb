@@ -16,6 +16,12 @@ export const Collections = {
    * no lease operation writes.
    */
   TreeFences: "agboss_tree_fences",
+  /** One durable erasure request per document (agbossjs/agboss#1469, #1471). */
+  ErasureJobs: "agboss_erasure_jobs",
+  /** The block an unfinished erasure of a tenant, owner or thread holds: it refuses a start with those keys. */
+  ErasureBlocks: "agboss_erasure_blocks",
+  /** An anonymised actor of a tenant by the one-way lookup hash of its id, with its pseudonym (never the id). */
+  ActorRewrites: "agboss_actor_rewrites",
   /** One document per execution id ever handed out (agbossjs/agboss#591): never removed. */
   ExecutionIds: "agboss_execution_ids",
   /** One document per lease scope: the highest token that wrote it (#500). */

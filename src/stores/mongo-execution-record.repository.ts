@@ -14,7 +14,6 @@ import {
   type ThreadStatusTransition,
   type Turn,
   type TurnOutcome,
-  type VersionScore,
   ExecutionError,
 } from "@agboss/core";
 import {
@@ -34,10 +33,9 @@ import { deleteIdleThreads } from "./records/record-idle.js";
 import * as threads from "./records/record-threads.js";
 import * as writes from "./records/record-writes.js";
 import { forgottenStatus, historyOf } from "./status-log.js";
-
-/** What the scoring methods refuse with until the core removes them (agbossjs/agboss#863). */
-const scoringRemoved = (): Error =>
-  new Error("turn scoring is removed in 0.1.2 (agbossjs/agboss#863): this store keeps no scores");
+import type { DataMap } from "@agboss/core";
+import { EXECUTION_RECORD_DATA_MAP } from "./erasure/data-maps-records.js";
+import { erasingBy } from "./erasure/erase-by-map.js";
 
 /** How many minted ids a new thread tries before it gives up (agbossjs/agboss#550). */
 const MINTED_THREAD_TRIES = 100;
@@ -54,8 +52,17 @@ const MINTED_THREAD_TRIES = 100;
  * through public tokens only:
  * `deps: [MongoConnection, Clock, ApplicationContext, IdGenerator]`.
  */
-@Injectable({ deps: [MongoConnection, Clock, ApplicationContext, IdGenerator] })
+@Injectable({
+  deps: [MongoConnection, Clock, ApplicationContext, IdGenerator],
+  effect: "writes-db",
+})
 export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
+  /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
+  static readonly dataMap: DataMap = EXECUTION_RECORD_DATA_MAP;
+
+  /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
+  readonly eraseData = erasingBy(() => this.connection.db, EXECUTION_RECORD_DATA_MAP);
+
   constructor(
     private readonly connection: MongoConnection,
     private readonly clock: Clock,
@@ -150,26 +157,6 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
   }
   findByStatus(query: ExecutionRecordStatusQuery): Promise<Page<Turn>> {
     return reads.statusPageOf(this.connection.db, query);
-  }
-  byVersion(workflow: string, promptVersion: string, limit: number): Promise<Turn[]> {
-    return reads.recordsByVersion(this.connection.db, workflow, promptVersion, limit);
-  }
-  // TODO(core-863): the core drops turn scoring (agbossjs/agboss#863); this store keeps no scores
-  // collection, so until the abstract methods are removed they refuse, naming the removal.
-  unscored(): Promise<Turn[]> {
-    return Promise.reject(scoringRemoved());
-  }
-  saveScore(): Promise<void> {
-    return Promise.reject(scoringRemoved());
-  }
-  meanScore(): Promise<number | null> {
-    return Promise.reject(scoringRemoved());
-  }
-  summary(): Promise<VersionScore[]> {
-    return Promise.reject(scoringRemoved());
-  }
-  recentOriginals(workflow: string, limit: number): Promise<Turn[]> {
-    return reads.recentOriginalRecords(this.connection.db, workflow, limit);
   }
   uncovered(tenantId: string, threadId: string, memory: string): Promise<Turn[]> {
     return memories.uncoveredRecords(this.connection.db, tenantId, threadId, memory);

@@ -10,11 +10,8 @@ import { MongoServerError, type Db } from "mongodb";
 import { beforeEach, describe, expect, it } from "vitest";
 import { Collections, MongoConnection, MongoPausedExecutionRepository } from "../../src/index.js";
 import { idOf } from "../../src/stores/keys.js";
-import {
-  fieldsOf,
-  findOrCreatePause,
-  insertPause,
-} from "../../src/stores/paused/pause-documents.js";
+import { fieldsOf } from "../../src/stores/paused/pause-documents.js";
+import { findOrCreatePause, insertPause } from "../../src/stores/paused/pause-inserts.js";
 import { mailboxesOf } from "../../src/stores/paused/pause-mailboxes.js";
 import { emptyAll, testDatabase } from "../support/database.js";
 import { NINE, pauseOf, seenNow } from "../support/pauses.js";

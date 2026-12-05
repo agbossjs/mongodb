@@ -17,6 +17,9 @@ import { Collections } from "../connection/collections.js";
 import { prunedBeforeOf, raisedLedgerMark } from "../connection/ledger-mark.js";
 import { MongoConnection } from "../connection/mongodb-connection.js";
 import { idOf } from "./keys.js";
+import type { DataMap } from "@agboss/core";
+import { COST_LEDGER_DATA_MAP } from "./erasure/data-maps-records.js";
+import { erasingBy } from "./erasure/erase-by-map.js";
 
 interface CounterDocument {
   _id: string;
@@ -99,8 +102,14 @@ function countersOf(
  * as on PostgreSQL, the core accepts a small overrun of executions racing past one check (nothing is
  * reserved). A read is one `findOne` (`usd(0)` when none). The period is the core's, passed as text.
  */
-@Injectable({ deps: [MongoConnection] })
+@Injectable({ deps: [MongoConnection], effect: "writes-db" })
 export class MongoCostLedgerRepository extends CostLedgerRepository {
+  /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
+  static readonly dataMap: DataMap = COST_LEDGER_DATA_MAP;
+
+  /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
+  readonly eraseData = erasingBy(() => this.connection.db, COST_LEDGER_DATA_MAP);
+
   constructor(private readonly connection: MongoConnection) {
     super();
   }

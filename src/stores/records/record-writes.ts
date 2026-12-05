@@ -9,6 +9,7 @@ import type {
 import type { ClientSession, Db } from "mongodb";
 import { assertPauseAnswerInstants, StoreError, type StatusContext } from "@agboss/core/stores";
 import type { MongoConnection } from "../../connection/mongodb-connection.js";
+import { mirroredStatus } from "../builds/build-mirror.js";
 import { appendRecordStatus } from "../status-log.js";
 import { threadsOf } from "./record-threads.js";
 import { z } from "zod";
@@ -21,6 +22,7 @@ import type { RecordDocument } from "./record-documents.js";
 
 const PauseAnswerText = z.object({ record: z.string(), askedAt: z.date() });
 const ThreadOf = z.object({ tenantId: z.string(), threadId: z.string() });
+const RunOf = z.object({ tenantId: z.string(), runId: z.string().nullish() });
 
 /**
  * A write to a thread's record is its activity (what a memory's `ttl` counts from, #1303), and
@@ -65,6 +67,7 @@ export async function appendRecord(
       context: write.context,
       at: now,
     });
+    await mirroredStatus(db, session, stored, stored.status);
   });
   return stored;
 }
@@ -106,12 +109,13 @@ export async function completedIn(
     .findOneAndUpdate(
       { _id: id, status: write.expected },
       { $set: { replyWith, status, stopReason, route: [...route], steps: [...steps], costUsd } },
-      { session, returnDocument: "after", projection: { tenantId: 1, threadId: 1 } },
+      { session, returnDocument: "after", projection: { tenantId: 1, threadId: 1, runId: 1 } },
     );
   if (completed === null) return false;
   const thread = ThreadOf.parse(completed);
   await touched(db, session, thread, write.now);
   await appendRecordStatus(db, session, thread, { status, context: write.context, at: write.now });
+  await mirroredStatus(db, session, RunOf.parse(completed), status);
   return true;
 }
 

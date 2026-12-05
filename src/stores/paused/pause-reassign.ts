@@ -10,13 +10,13 @@ import type { Collection } from "mongodb";
 import type { MongoConnection } from "../../connection/mongodb-connection.js";
 import type { MongoTransaction } from "../../connection/transaction.js";
 import {
-  insertPause,
   pauseIdOf,
   pauseOfDocument,
   returnedPause,
   writtenFieldsOf,
   type PauseDocument,
 } from "./pause-documents.js";
+import { insertPause } from "./pause-inserts.js";
 import type { PauseGuards } from "./pause-guards.js";
 
 /** What a transaction of the pause store needs of it: its connection, collection, guards and notice writer. */

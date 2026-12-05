@@ -1,4 +1,4 @@
-import type { Db, Document } from "mongodb";
+import type { Collection, Db, Document } from "mongodb";
 import { Collections } from "../connection/collections.js";
 import { literal } from "./store-time.js";
 
@@ -41,12 +41,18 @@ export interface FenceDocument {
   heldAt?: number | null;
   liftAt?: number | null;
   holdEpoch?: number;
+  /** The tree's owner and thread, as its first keyed claim carried them (agbossjs/agboss#1471): how an erasure reaches it. */
+  ownerId?: string | null;
+  threadId?: string | null;
+  /** When the tree was erased (agbossjs/agboss#1471): irreversible, refuses every fenced write. */
+  erasedAt?: Date | null;
   /** How many fenced writes of the tree locked this document (a write nothing reads). */
   fenceChecks?: number;
 }
 
 /** The fence documents. */
-export const fencesOf = (db: Db) => db.collection<FenceDocument>(Collections.TreeFences);
+export const fencesOf = (db: Db): Collection<FenceDocument> =>
+  db.collection<FenceDocument>(Collections.TreeFences);
 
 /** A field of the seed: kept when the document has it, else the seed's value (an update pipeline's `$setOnInsert`). */
 export const orSeed = (field: string, seed: unknown): Document => ({

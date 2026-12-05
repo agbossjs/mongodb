@@ -2,6 +2,7 @@ import type { Db, Document, IndexDescription } from "mongodb";
 import { z } from "zod";
 import { MongoCollationNotSimpleError } from "../errors.js";
 import { Collections, type CollectionName } from "./collections.js";
+import { ascending, index, INDEXES_0_1_2 } from "./schema-indexes.js";
 import { createLedgerEntries } from "./ledger-mark.js";
 
 /**
@@ -16,21 +17,6 @@ import { createLedgerEntries } from "./ledger-mark.js";
  * collection, in one transaction (agbossjs/agboss#798): a start that finds the collection leaves it
  * alone — a mark missing there was deleted, and is never seeded again.
  */
-
-const ascending = (...fields: readonly string[]): Record<string, 1> =>
-  Object.fromEntries(fields.map((field) => [field, 1 as const]));
-
-const index = (
-  name: string,
-  key: Record<string, 1 | -1>,
-  unique = false,
-  partial?: Document,
-): IndexDescription => ({
-  name,
-  key,
-  ...(unique ? { unique: true } : {}),
-  ...(partial === undefined ? {} : { partialFilterExpression: partial }),
-});
 
 /** A pending pause's deadline field is a date: without the `$type`, null and missing ones would fill the index and sort first. */
 const pendingWith = (field: string): Document => ({
@@ -48,6 +34,7 @@ const expiryIndex = (): IndexDescription =>
  * Stryker leaves out of the score (agbossjs/mongodb#103).
  */
 const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescription[]>>> = {
+  ...INDEXES_0_1_2,
   // `deleteExpired` (#1317): the rows with a date; `null` is `Ttl.Forever`, never removed
   [Collections.FencedEffectMarks]: () => [expiryIndex()],
   [Collections.FencedKeyLocks]: () => [expiryIndex()],
@@ -78,22 +65,6 @@ const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescr
   ],
   [Collections.Threads]: () => [
     index("idle", ascending("workflow", "lastActiveAt"), false, { isSwept: false }),
-  ],
-  // #1458: the held trees, listed in the order of their keys
-  [Collections.TreeFences]: () => [
-    index("held", ascending("tenantId", "rootExecutionId"), false, {
-      holdReason: { $type: "string" },
-    }),
-  ],
-  // #1465: the builds of an application by rank (unique: two builds never share one), the liveness of
-  // its instances, and the resting executions by the build they rest under
-  [Collections.Builds]: () => [
-    index("by_sequence", ascending("application", "buildSequence"), true),
-  ],
-  [Collections.BuildInstances]: () => [index("by_beat", ascending("application", "beatAt"))],
-  [Collections.ExecutionBuilds]: () => [
-    index("by_latest", ascending("application", "latestSnapshotHash", "latestBuildSequence")),
-    index("by_application_root", ascending("application", "tenantId", "rootExecutionId")),
   ],
   [Collections.ExecutionSummaries]: () => [
     index("by_thread", ascending("tenantId", "threadId", "memory", "toSeq")),
@@ -145,31 +116,6 @@ const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescr
   [Collections.ChildExecutionQueue]: () => [
     index("by_claim", { status: 1, depth: -1, queuedAt: 1 }),
     index("by_tree", ascending("tenantId", "rootExecutionId")),
-  ],
-  // #1030: the keyset `(startedMs, tenantId, executionId)` of the history's `query`, each filter on its
-  // own index so a search is one bounded index scan and never a sort in memory; the feedback and the
-  // anomaly filters are partial indexes of the documents that have one; the sweep of #865 walks the
-  // ended documents no mark or feedback protects
-  [Collections.ExecutionHistory]: () => [
-    index("by_execution", ascending("executionId", "startedMs")),
-    index("by_thread", ascending("tenantId", "threadId", "startedMs")),
-    index("by_tenant_start", ascending("tenantId", "startedMs", "executionId")),
-    index("by_start", ascending("startedMs", "tenantId", "executionId")),
-    index("by_workflow", ascending("workflow", "startedMs", "tenantId", "executionId")),
-    index("by_route", ascending("route", "startedMs", "tenantId", "executionId")),
-    index("by_status", ascending("status", "startedMs", "tenantId", "executionId")),
-    index("with_feedback", ascending("startedMs", "tenantId", "executionId"), false, {
-      feedbackCount: { $gt: 0 },
-    }),
-    index("with_anomaly", ascending("startedMs", "tenantId", "executionId"), false, {
-      anomalyCount: { $gt: 0 },
-    }),
-    index("by_ended_at", ascending("endedAt")),
-    index("compactable", ascending("endedAt", "_id"), false, {
-      payloadCompacted: false,
-      feedbackCount: 0,
-      anomalyCount: 0,
-    }),
   ],
   [Collections.MeshRequests]: () => [index("by_expiry", ascending("expiresAt"))],
   // agbossjs/agboss#824: ListTasks (a caller's tasks, newest status first) and the retention sweep;

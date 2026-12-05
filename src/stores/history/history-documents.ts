@@ -1,4 +1,4 @@
-import { ExecutionHistoryStatus, type ExecutionHistoryRecord } from "@agboss/core";
+import type { ExecutionHistoryRecord } from "@agboss/core";
 import {
   executionHistoryRecordOfJson,
   routeSignatureOf,
@@ -39,14 +39,6 @@ export interface HistoryDocument {
   rev: number;
   record: string;
 }
-
-/** The statuses of an execution that ended: only these are compacted. TODO(core-export): `endedStatuses` of `@agboss/core/stores`. */
-export const ENDED_STATUSES: readonly ExecutionHistoryStatus[] = [
-  ExecutionHistoryStatus.Finished,
-  ExecutionHistoryStatus.Failed,
-  ExecutionHistoryStatus.Stopped,
-  ExecutionHistoryStatus.Cancelled,
-];
 
 /** A time of the record (ISO 8601, the framework's `Clock`) as a date. */
 const momentOf = (iso: string | undefined): Date | null =>

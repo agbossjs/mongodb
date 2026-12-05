@@ -4,7 +4,7 @@ import {
   type ChildClaimEligibility,
   type QueuedChildExecution,
 } from "@agboss/core";
-import type { Filter } from "mongodb";
+import type { Filter, UpdateFilter } from "mongodb";
 import { z } from "zod";
 
 /** The documents of the child queue (#333) and what its aggregation and its reads give. */
@@ -141,3 +141,52 @@ export const eligibleFor = (
     ],
   };
 };
+
+/**
+ * What `saveIfAbsent` writes (agbossjs/agboss#333, #1286, #1465): the document a queued child is, the states an
+ * existing one may be saved over (paused, resumed; or running under the claim the caller names), and the update — the
+ * placement and the build as the save names them, a stale one of an earlier queueing cleared.
+ */
+export function queuedWriteOf(child: QueuedChildExecution): {
+  readonly again: Filter<QueuedDocument>[];
+  readonly update: UpdateFilter<QueuedDocument>;
+} {
+  const { tenantId, executionId, rootExecutionId, parentExecutionId, rootWorkflow } = child;
+  const queued = {
+    ...{ tenantId, executionId, rootExecutionId, parentExecutionId, rootWorkflow },
+    ...{ workflow: child.workflow, depth: child.depth, run: child.run, queuedAt: child.queuedAt },
+    status: ExecutionRecordStatus.Queued,
+  };
+  const again: Filter<QueuedDocument>[] = [
+    { status: ExecutionRecordStatus.Paused },
+    ...(child.claimedAt === undefined
+      ? []
+      : [{ status: ExecutionRecordStatus.Running, claimedAt: child.claimedAt }]),
+  ];
+  const optional = {
+    placement: child.placement,
+    excludeInstanceId: child.excludeInstanceId,
+    buildId: child.buildId,
+    snapshotHash: child.snapshotHash,
+    buildSequence: child.buildSequence,
+    entryKey: child.entryKey,
+  };
+  const entries = Object.entries(optional);
+  const given = entries.filter(([, value]) => value !== undefined);
+  const unset = entries
+    .filter(([, value]) => value === undefined)
+    .map(([field]): [string, string] => [field, UNSET]);
+  return {
+    again,
+    update: {
+      $set: { ...queued, ...Object.fromEntries<unknown>(given) },
+      $unset: {
+        instanceId: UNSET,
+        claimedAt: UNSET,
+        endedAt: UNSET,
+        failure: UNSET,
+        ...Object.fromEntries<unknown>(unset),
+      },
+    },
+  };
+}

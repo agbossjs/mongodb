@@ -26,7 +26,6 @@ import {
   assertPauseFilter,
   assertScanLimit,
   dueBy,
-  dueForPoll,
   listingFilter,
   pageOf,
   reassignedUnsentBefore,
@@ -34,7 +33,11 @@ import {
   removablePageBefore,
   tenantFilter,
 } from "./paused/pause-scans.js";
-import { MongoPauseTransitions } from "./paused/pause-transitions.repository.js";
+import { dueForPoll } from "./paused/pause-poll-scans.js";
+import { MongoPausePolls } from "./paused/pause-polls.repository.js";
+import type { DataMap } from "@agboss/core";
+import { PAUSED_EXECUTION_DATA_MAP } from "./erasure/data-maps-records.js";
+import { erasingBy } from "./erasure/erase-by-map.js";
 
 /** What the retention removes per transaction. */
 const RETENTION_BATCH = 500;
@@ -49,8 +52,14 @@ const RETENTION_BATCH = 500;
  * mailbox. The scans' cursor is the insertion sequence (a counter that only grows). With
  * `MongoCheckpointSaver` a pause made on one instance is resumed on any.
  */
-@Injectable({ deps: [MongoConnection, Clock] })
-export class MongoPausedExecutionRepository extends MongoPauseTransitions {
+@Injectable({ deps: [MongoConnection, Clock], effect: "writes-db" })
+export class MongoPausedExecutionRepository extends MongoPausePolls {
+  /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
+  static readonly dataMap: DataMap = PAUSED_EXECUTION_DATA_MAP;
+
+  /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
+  readonly eraseData = erasingBy(() => this.connection.db, PAUSED_EXECUTION_DATA_MAP);
+
   async findPendingByExpiresAtBefore(
     at: Date,
     limit: number,

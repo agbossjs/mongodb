@@ -5,20 +5,13 @@ import {
   closeUntakenChange,
   decideChange,
   expireChange,
-  claimPollChange,
-  holdShiftChange,
-  releasePollChange,
-  reschedulePollChange,
-  resolveOnPollChange,
   remindChange,
   resolveChange,
   timeoutChange,
   type PauseAnswer,
   type PauseExpiry,
   type PauseNoticeFacts,
-  type HoldShift,
   type PauseNoticeKind,
-  type PollSchedule,
   type PauseReassignmentChange,
   type PauseRecipients,
   type PauseSeen,
@@ -26,7 +19,8 @@ import {
   type PauseUntakenResolution,
 } from "@agboss/core/stores";
 import { MongoPauseBase } from "./pause-base.js";
-import { findOrCreatePause, pauseIdOf, pauseOfDocument } from "./pause-documents.js";
+import { pauseIdOf, pauseOfDocument } from "./pause-documents.js";
+import { findOrCreatePause } from "./pause-inserts.js";
 import { markSentIn } from "./pause-sent.js";
 import { noticeOnceIn } from "./pause-once.js";
 import { reassignIn, type PauseParts } from "./pause-reassign.js";
@@ -226,95 +220,6 @@ export abstract class MongoPauseTransitions extends MongoPauseBase {
     recipients: PauseRecipients,
   ): Promise<boolean> {
     return noticeOnceIn(this.#parts(), { tenantId, pauseId }, { kind, facts }, at, recipients);
-  }
-
-  /**
-   * `claimPoll` (agbossjs/agboss#1492): a due poll is claimed — its claim, token and attempt written —
-   * by one compare-and-set whose filter is the due condition (`guards.pollDue`) at `now`, so of two looks
-   * that read the pause as due exactly one claims it; `undefined` for the other, and for a pause that is
-   * not due, closed, past its deadline or unknown.
-   */
-  claimPoll(
-    tenantId: string,
-    pauseId: string,
-    now: Date,
-    claimUntil: Date,
-    claimToken: string,
-  ): Promise<PauseRecord | undefined> {
-    assertValidInstant(claimUntil, "claimUntil");
-    return this.change(tenantId, pauseId, now, this.guards.pollDue(now), (before) =>
-      claimPollChange(before, now, { token: claimToken, until: claimUntil }),
-    );
-  }
-
-  /** `reschedulePoll`: the next poll scheduled and the claim given back, only by the claim's token (the compare-and-set's filter). */
-  async reschedulePoll(
-    tenantId: string,
-    pauseId: string,
-    claimToken: string,
-    schedule: PollSchedule,
-  ): Promise<boolean> {
-    assertValidInstant(schedule.nextPollAt, "nextPollAt");
-    const written = await this.change(
-      tenantId,
-      pauseId,
-      schedule.at,
-      this.guards.claimedBy(claimToken),
-      (before) => reschedulePollChange(before, claimToken, schedule),
-    );
-    return written !== undefined;
-  }
-
-  /** `releasePoll`: the claim given back with nothing else changed, only by the claim's token. */
-  async releasePoll(tenantId: string, pauseId: string, claimToken: string): Promise<boolean> {
-    const released = await this.change(
-      tenantId,
-      pauseId,
-      this.clock.now(),
-      this.guards.claimedBy(claimToken),
-      (before) => releasePollChange(before, claimToken),
-    );
-    return released !== undefined;
-  }
-
-  /**
-   * The answer a poll found: `Pending → Resolved` as `DecidedOnPoll` with its closed notice, in one
-   * transaction, only by the claim's token and only while the pause is open at `at` (the filter).
-   */
-  resolveOnPollByTenantIdAndPauseId(
-    tenantId: string,
-    pauseId: string,
-    answer: PauseAnswer,
-    at: Date,
-    recipients: PauseRecipients,
-    claimToken: string,
-  ): Promise<PauseRecord | undefined> {
-    return this.change(
-      tenantId,
-      pauseId,
-      at,
-      this.guards.claimedAndOpen(claimToken, at),
-      (before) => resolveOnPollChange(before, claimToken, answer, at, recipients),
-    );
-  }
-
-  /**
-   * A lift's shift of one pause (#1458): deadline, reminder and total wait moved later by the time held,
-   * once per hold epoch — the filter admits a pending pause not yet shifted for `shift.holdEpoch` or a
-   * later one, so a lift retried after a crash shifts each pause once, never twice.
-   */
-  shiftForHoldByTenantIdAndPauseId(
-    tenantId: string,
-    pauseId: string,
-    shift: HoldShift,
-  ): Promise<PauseRecord | undefined> {
-    return this.change(
-      tenantId,
-      pauseId,
-      this.clock.now(),
-      this.guards.unshiftedFor(shift.holdEpoch),
-      (before) => holdShiftChange(before, shift),
-    );
   }
 
   async markTakenByTenantIdAndPauseId(tenantId: string, pauseId: string): Promise<void> {

@@ -43,6 +43,7 @@ export class StopSummaryDto {
 /** The held steps: until the signal aborts they wait. */
 @Action({
   name: "stop-hold-action",
+  effect: "read-only",
   description: "Holds its step until the run is stopped",
   input: { item: ItemDto },
   output: ItemDto,
@@ -85,6 +86,7 @@ export class StopBatchStart {}
 
 @Action({
   name: "stop-summary-action",
+  effect: "read-only",
   description: "Names what was checked",
   input: { results: listOf(ItemDto) },
   output: StopSummaryDto,

@@ -134,7 +134,7 @@ describe("what an execution rests under", () => {
     expect((await builds().executionBuild("default", "race"))?.latest.buildSequence).toBe(4);
   });
 
-  it("stranded roots and counts read the record's status: a paused root on a dead snapshot, a running one counted", async () => {
+  it("stranded roots and counts read the status mirrored from the record: a paused root on a dead snapshot, a running one counted", async () => {
     const records = recordsOn(database.url());
     const { builds: store } = records;
     for (const [root, status] of [
@@ -142,9 +142,8 @@ describe("what an execution rests under", () => {
       ["running-root", "running"],
       ["done-root", "answered"],
     ] as const) {
-      await store.stampExecution(stamp(root, "old", 1));
       await connectionTo(database.url())
-        .db.collection(Collections.ExecutionRecords)
+        .db.collection<{ _id: string; [field: string]: unknown }>(Collections.ExecutionRecords)
         .insertOne({
           _id: root,
           tenantId: "default",
@@ -152,6 +151,7 @@ describe("what an execution rests under", () => {
           status,
           seq: Math.random() * 1e9,
         });
+      await store.stampExecution(stamp(root, "old", 1));
     }
     const page = await store.strandedRoots({
       application: APP,

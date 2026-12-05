@@ -1,59 +1,113 @@
-import type {
-  ActorRewriteRecord,
-  ErasureCancelOutcome,
-  ErasureJob,
-  ScopedTreePage,
+import {
+  ErasureKind,
+  type ActorRewriteRecord,
+  type ErasureCancelOutcome,
+  type ErasureJob,
+  type ErasureOpen,
+  type ErasureScope,
+  type ErasureStatus,
+  type ScopedTreePage,
 } from "@agboss/core";
+import type { ExecutionTree } from "@agboss/core/stores";
+import type { Milliseconds } from "@agboss/core/units";
+import { settled } from "../connection/outcome.js";
+import {
+  assertReadable,
+  endedActorJobs,
+  recordedRewrite,
+  rewriteById,
+} from "./erasure/erasure-actors.js";
+import {
+  cancelledJob,
+  claimedJob,
+  finishedJob,
+  jobById,
+  openedJob,
+  savedJobState,
+  unfinishedJobs,
+} from "./erasure/erasure-jobs.js";
+import { markedErased, scopedTrees } from "./erasure/erasure-trees.js";
 import { MongoHoldLeases } from "./mongo-hold-leases.repository.js";
 
-/** What every erasure call of the lease store answers until the erasure is written (agbossjs/agboss#1469, #1471). */
-const notWritten = (): Error =>
-  new Error("erasure is not implemented in @agboss/mongodb yet (agbossjs/mongodb#55)");
-
 /**
- * The erasure state of the lease store (agbossjs/agboss#1469, #1471): the base of
- * `MongoExecutionLeaseRepository`. Written as `SqliteErasureLeases` is — durable jobs, the blocks that
- * refuse new executions, the irreversible `erasedAt` of the fence document — in the next commit; until
- * then every call refuses (fail closed: nothing is erased, nothing is reported erased).
+ * The erasure state of the lease store (agbossjs/agboss#1469, #1471, ADR-0037): the base of
+ * `MongoExecutionLeaseRepository`, as `SqliteErasureLeases` is of the SQLite store. Jobs and blocks open,
+ * move and close in single conditional commands or one short transaction (`erasure/`); the trees of a scope are
+ * read from the fence documents, which an erasure keeps, so a crashed erasure finds them again; `markErased`
+ * sets the irreversible `erasedAt` of a tree's fence document.
  */
 export abstract class MongoErasureLeases extends MongoHoldLeases {
-  openErasure(): Promise<ErasureJob> {
-    return Promise.reject(notWritten());
+  openErasure(request: ErasureOpen): Promise<ErasureJob> {
+    const now = this.clock.now().getTime();
+    return this.connection.inTransaction(async ({ db, session }) => {
+      const { selector } = request;
+      if (selector.kind === ErasureKind.Tenant)
+        await endedActorJobs(db, session, selector.tenantId);
+      // a tenant that has a rewrite this instance's keys cannot read refuses a new actor request (fail closed)
+      if (request.actor !== undefined)
+        await assertReadable(db, session, selector.tenantId, request.actor.rewrites[0].keyChecks);
+      const job = await openedJob(db, session, request, now);
+      if (request.actor !== undefined)
+        await recordedRewrite(db, session, selector.tenantId, request.actor.rewrites);
+      return job;
+    });
   }
 
-  actorRewriteOf(): Promise<ActorRewriteRecord | undefined> {
-    return Promise.reject(notWritten());
+  actorRewriteOf(
+    tenantId: string,
+    lookupHashes: readonly string[],
+  ): Promise<ActorRewriteRecord | undefined> {
+    return rewriteById(this.connection.db, tenantId, lookupHashes);
   }
 
-  erasureJobOf(): Promise<ErasureJob | undefined> {
-    return Promise.reject(notWritten());
+  erasureJobOf(jobId: string): Promise<ErasureJob | undefined> {
+    return jobById(this.connection.db, jobId);
   }
 
-  unfinishedErasures(): Promise<readonly ErasureJob[]> {
-    return Promise.reject(notWritten());
+  unfinishedErasures(limit: number): Promise<readonly ErasureJob[]> {
+    return unfinishedJobs(this.connection.db, limit);
   }
 
-  claimErasure(): Promise<ErasureJob | undefined> {
-    return Promise.reject(notWritten());
+  claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined> {
+    return settled("claimErasure", () =>
+      claimedJob(this.connection.db, jobId, { now: this.clock.now().getTime(), duration }),
+    );
   }
 
-  saveErasureState(): Promise<boolean> {
-    return Promise.reject(notWritten());
+  saveErasureState(
+    job: ErasureJob,
+    next: { readonly status: ErasureStatus; readonly state: string },
+    duration: Milliseconds,
+  ): Promise<boolean> {
+    return settled("saveErasureState", () =>
+      savedJobState(this.connection.db, job, next, { now: this.clock.now().getTime(), duration }),
+    );
   }
 
-  finishErasure(): Promise<boolean> {
-    return Promise.reject(notWritten());
+  finishErasure(job: ErasureJob, report: string): Promise<boolean> {
+    return this.connection.inTransaction(({ db, session }) =>
+      finishedJob(db, session, job, report),
+    );
   }
 
-  cancelErasure(): Promise<ErasureCancelOutcome> {
-    return Promise.reject(notWritten());
+  cancelErasure(jobId: string): Promise<ErasureCancelOutcome> {
+    return this.connection.inTransaction(({ db, session }) => cancelledJob(db, session, jobId));
   }
 
-  treesOfScope(): Promise<ScopedTreePage> {
-    return Promise.reject(notWritten());
+  treesOfScope(
+    scope: ErasureScope,
+    page: { readonly after?: string | undefined; readonly limit: number },
+  ): Promise<ScopedTreePage> {
+    return scopedTrees(this.connection.db, scope, page);
   }
 
-  markErased(): Promise<boolean> {
-    return Promise.reject(notWritten());
+  markErased(
+    tree: ExecutionTree & {
+      readonly ownerId?: string | undefined;
+      readonly threadId?: string | undefined;
+    },
+  ): Promise<boolean> {
+    const now = this.clock.now();
+    return this.connection.inTransaction(({ db, session }) => markedErased(db, session, tree, now));
   }
 }
