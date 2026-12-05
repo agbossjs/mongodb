@@ -41,6 +41,12 @@ export const EXECUTION_LEASE_DATA_MAP: DataMap = {
           "_id, tenantId, rootExecutionId, cancelRequestedAt, stopRequestedAt, stopMode, isExternallyPaused, externalPauseMode, fencedThroughToken, erasedAt, holdReason, holdBuild, heldAt, liftAt, holdEpoch, ownerId, threadId, fenceChecks",
       },
     ),
+    // who owns a thread: deleted LAST of all (by `finishErasure`, after every store's data), so a crash mid-erase can still prove it
+    agboss_thread_owners: collection(
+      Delete,
+      { [Tenant]: "tenantId", [Owner]: "owner", [Thread]: "threadId" },
+      { [None]: "_id, tenantId, threadId, owner" },
+    ),
     agboss_erasure_jobs: collection(
       Keep,
       { [Tenant]: "tenantId", [Owner]: "ownerId", [Thread]: "threadId" },
@@ -113,6 +119,19 @@ export const EXECUTION_HISTORY_DATA_MAP: DataMap = {
       ["record", "actorIds"],
     ),
   },
+};
+
+/**
+ * What the lease store's `eraseData` executes while the stores are erased: its map without the thread owners, which
+ * `finishErasure` deletes in the transaction that completes the job — after every store — so a crash mid-erase can still
+ * prove which threads an owner holds.
+ */
+export const LEASE_ERASED_MID_PHASE: DataMap = {
+  collections: Object.fromEntries(
+    Object.entries(EXECUTION_LEASE_DATA_MAP.collections).filter(
+      ([name]) => name !== "agboss_thread_owners",
+    ),
+  ),
 };
 
 /** The child queue: ids, state and the build (`ChildExecutionQueueRepository`). */

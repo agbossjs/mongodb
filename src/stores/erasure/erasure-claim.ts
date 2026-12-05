@@ -1,39 +1,17 @@
-import { ErasureInProgressError, ExecutionError, type ExecutionIdentity } from "@agboss/core";
+import { ErasureInProgressError, type ExecutionIdentity } from "@agboss/core";
 import { erasedFencedOf } from "@agboss/core/stores";
 import type { ClientSession, Db } from "mongodb";
 import { Collections } from "../../connection/collections.js";
-import { idOf, treeIdOf } from "../keys.js";
+import { treeIdOf } from "../keys.js";
 import { fencesOf, type FenceDocument } from "../tree-fence.js";
 import { isStartBlocked } from "./erasure-blocks.js";
+import { notedThreadOwner } from "./thread-owners.js";
 
 /** The execution id document: its tenant and the root of its tree (agbossjs/agboss#1471, how an unkeyed tree is found). */
 interface ExecutionIdDocument {
   _id: string;
   tenantId: string;
   rootExecutionId: string;
-}
-
-/**
- * Refuses a claim that names another owner's thread (`ExecutionError.ThreadOwnerMismatch`), as PostgreSQL does: the thread
- * document is the record of who owns a thread (no document, or one with no owner: not another's). Read in the claim's own
- * transaction; the thread document's owner is written once by its first insert and never changed.
- */
-async function assertOwnThread(
-  db: Db,
-  session: ClientSession,
-  identity: ExecutionIdentity,
-): Promise<void> {
-  const { tenantId, ownerId, threadId } = identity;
-  if (ownerId === undefined || threadId === undefined) return;
-  const thread = await db
-    .collection<{ _id: string; owner?: string | null }>(Collections.Threads)
-    .findOne({ _id: idOf(tenantId, threadId) }, { session, projection: { owner: 1 } });
-  const owner = thread?.owner ?? null;
-  if (owner !== null && owner !== ownerId)
-    throw new ExecutionError.ThreadOwnerMismatch({
-      message: `Thread "${threadId}" belongs to another owner`,
-      details: { thread: threadId },
-    });
 }
 
 /**
@@ -48,7 +26,6 @@ async function assertClaimable(
 ): Promise<void> {
   const { tenantId, ownerId, threadId } = identity;
   const root = identity.rootExecutionId ?? identity.executionId;
-  await assertOwnThread(db, session, identity);
   if (fence?.erasedAt != null)
     throw erasedFencedOf({
       scopeKey: "claim",
@@ -111,6 +88,13 @@ export async function claimedWithKeys(
     (await ids.findOne({ _id: identity.executionId }, { session, projection: { _id: 1 } })) !== null
   )
     return false;
+  // refused for another owner's thread, before the id is kept; the owner is written with the claim, in its transaction
+  if (identity.threadId !== undefined)
+    await notedThreadOwner(db, session, {
+      tenantId: identity.tenantId,
+      threadId: identity.threadId,
+      ownerId: identity.ownerId,
+    });
   await ids.insertOne(
     { _id: identity.executionId, tenantId: identity.tenantId, rootExecutionId: root },
     { session },

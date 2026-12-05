@@ -26,10 +26,12 @@ describe("an owner's erasure and the threads its records name", () => {
       ownerId,
       contextId,
     });
-    const threads = connection.db.collection<Doc>(Collections.Threads);
-    await threads.insertMany([
+    // the owners of threads on record: t1 is o1's, t2 is o2's, t3 is o1's and was claimed but never appended to
+    const owners = connection.db.collection<Doc>(Collections.ThreadOwners);
+    await owners.insertMany([
       { _id: "default/t1", tenantId: "default", threadId: "t1", owner: "o1" },
       { _id: "default/t2", tenantId: "default", threadId: "t2", owner: "o2" },
+      { _id: "default/t3", tenantId: "default", threadId: "t3", owner: "o1" },
     ]);
     await tasks.insertMany([
       task("own", "default", "o1", "t1"),
@@ -40,6 +42,7 @@ describe("an owner's erasure and the threads its records name", () => {
       task("foreign", "default", "o2", "t2"),
       task("ownerless-in-foreign", "default", "", "t2"),
       task("other-tenant", "t-b", "", "t1"),
+      task("ownerless-claimed-only", "default", "", "t3"),
     ]);
     const erased = await new MongoA2ATaskRepository(connection).eraseData({
       scope: { kind: ErasureKind.Owner, tenantId: "default", ownerId: "o1" },
@@ -53,6 +56,8 @@ describe("an owner's erasure and the threads its records name", () => {
     const { left } = await arranged();
     expect(left).not.toContain("own");
     expect(left).not.toContain("ownerless");
+    // a thread claimed and never appended to has no Threads document: its null-owner documents go all the same
+    expect(left).not.toContain("ownerless-claimed-only");
   });
 
   it("never touches another owner's documents, in a thread the erased owner merely claimed or its own, nor another tenant's", async () => {

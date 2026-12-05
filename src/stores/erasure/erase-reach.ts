@@ -17,13 +17,13 @@ export interface Reach {
 }
 
 /**
- * The threads an owner provably holds: those its thread documents name as their owner (the authoritative record — a claim
- * refuses another owner's thread, so every thread an owner runs has one). Never a thread a fence claim or another
- * collection's document merely names, so nothing a foreign document says makes another owner's thread erasable.
+ * The threads an owner provably holds: those the thread-owner records name (`agboss_thread_owners`, written once by the claim
+ * that first names the owner; another owner's claim is refused). Nothing else widens it: not a fence's claim, not a document
+ * that merely names a thread.
  */
 async function ownedThreadsOf(db: Db, tenantId: string, ownerId: string): Promise<string[]> {
   const records: unknown[] = await db
-    .collection(Collections.Threads)
+    .collection(Collections.ThreadOwners)
     .distinct("threadId", { tenantId, owner: ownerId });
   return records.filter((one): one is string => typeof one === "string" && one !== "");
 }

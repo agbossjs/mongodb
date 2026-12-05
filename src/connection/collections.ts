@@ -23,6 +23,11 @@ export const Collections = {
   /** An anonymised actor of a tenant by the one-way lookup hash of its id, with its pseudonym (never the id). */
   ActorRewrites: "agboss_actor_rewrites",
   /**
+   * Who owns a thread (agbossjs/agboss#1471): one document per tenant and thread, written once by the first claim that names an
+   * owner and never changed; the record an owner's erasure selects its threads by, whether or not the thread has a record yet.
+   */
+  ThreadOwners: "agboss_thread_owners",
+  /**
    * The markers an anonymisation and a guarded write meet on (#1471): one document per tenant and bucket of actor ids, written by
    * both, so a write that began before a rewrite was recorded conflicts with it and runs again on a snapshot that holds it.
    */

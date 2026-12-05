@@ -6,7 +6,7 @@ import {
   type ErasureOpen,
   type ErasureSelector,
 } from "@agboss/core";
-import type { ClientSession, Collection, Db, Filter } from "mongodb";
+import type { ClientSession, Collection, Db, Document, Filter } from "mongodb";
 
 import { Collections } from "../../connection/collections.js";
 import { jobOf, type BlockDocument, type JobDocument } from "./erasure-job-documents.js";
@@ -164,6 +164,10 @@ export async function finishedJob(
   );
   if (done.matchedCount !== 1) return false;
   await blocksOf(db).deleteOne({ _id: job.jobId }, { session });
+  // the thread owners go with the job, after every store's data: until then they prove what the scope's threads are
+  const owners = threadOwnersOfScope(job.selector);
+  if (owners !== undefined)
+    await db.collection(Collections.ThreadOwners).deleteMany(owners, { session });
   return true;
 }
 
@@ -191,4 +195,14 @@ export async function cancelledJob(
   return job.status === ErasureStatus.Cancelled
     ? { kind: "cancelled", job }
     : { kind: "refused", status: job.status };
+}
+
+/** The thread-owner documents a scope's erasure removes at its end: a tenant's, an owner's, a thread's; none for an actor. */
+function threadOwnersOfScope(selector: ErasureSelector): Filter<Document> | undefined {
+  if (selector.kind === ErasureKind.Tenant) return { tenantId: selector.tenantId };
+  if (selector.kind === ErasureKind.Owner)
+    return { tenantId: selector.tenantId, owner: selector.ownerId };
+  if (selector.kind === ErasureKind.Thread)
+    return { tenantId: selector.tenantId, threadId: selector.threadId };
+  return undefined;
 }

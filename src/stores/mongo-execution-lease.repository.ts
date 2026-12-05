@@ -29,7 +29,7 @@ import { storeNowOf } from "./store-time.js";
 import { claimedWithKeys } from "./erasure/erasure-claim.js";
 import { fencesOf } from "./tree-fence.js";
 import type { DataMap } from "@agboss/core";
-import { EXECUTION_LEASE_DATA_MAP } from "./erasure/data-maps-trees.js";
+import { EXECUTION_LEASE_DATA_MAP, LEASE_ERASED_MID_PHASE } from "./erasure/data-maps-trees.js";
 import { erasingBy } from "./erasure/erase-by-map.js";
 
 /**
@@ -62,7 +62,7 @@ export class MongoExecutionLeaseRepository extends MongoErasureLeases {
   static readonly dataMap: DataMap = EXECUTION_LEASE_DATA_MAP;
 
   /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
-  readonly eraseData = erasingBy(() => this.connection, EXECUTION_LEASE_DATA_MAP);
+  readonly eraseData = erasingBy(() => this.connection, LEASE_ERASED_MID_PHASE);
 
   /** One transactional backend with the other MongoDB stores (agbossjs/agboss#526). */
   static override readonly store: StoreDescriptor = { backend: "mongodb" };
