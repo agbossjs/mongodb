@@ -66,7 +66,7 @@ export class MongoRateLimitRepository extends RateLimitRepository {
   static readonly dataMap: DataMap = RATE_LIMIT_DATA_MAP;
 
   /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
-  readonly eraseData = erasingBy(() => this.connection.db, RATE_LIMIT_DATA_MAP);
+  readonly eraseData = erasingBy(() => this.connection, RATE_LIMIT_DATA_MAP);
 
   constructor(
     private readonly connection: MongoConnection,

@@ -58,7 +58,7 @@ export class MongoPausedExecutionRepository extends MongoPausePolls {
   static readonly dataMap: DataMap = PAUSED_EXECUTION_DATA_MAP;
 
   /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
-  readonly eraseData = erasingBy(() => this.connection.db, PAUSED_EXECUTION_DATA_MAP);
+  readonly eraseData = erasingBy(() => this.connection, PAUSED_EXECUTION_DATA_MAP);
 
   async findPendingByExpiresAtBefore(
     at: Date,

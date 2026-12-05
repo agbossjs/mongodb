@@ -4,6 +4,7 @@ import {
   ExecutionRecordRepository,
   ExecutionRecordStatus,
   IdGenerator,
+  AllowInProcessState,
   Injectable,
   type BuildStore,
   type NewSummary,
@@ -29,7 +30,7 @@ import { pauseAnswerOfJson } from "./framework-json.js";
 import { completeUnlessInterrupted } from "./records/record-interrupt.js";
 import * as memories from "./records/record-memory.js";
 import * as reads from "./records/record-reads.js";
-import { deleteIdleThreads } from "./records/record-idle.js";
+import { deleteIdleThreads, type IdleResume } from "./records/record-idle.js";
 import * as threads from "./records/record-threads.js";
 import * as writes from "./records/record-writes.js";
 import { forgottenStatus, historyOf } from "./status-log.js";
@@ -52,6 +53,10 @@ const MINTED_THREAD_TRIES = 100;
  * through public tokens only:
  * `deps: [MongoConnection, Clock, ApplicationContext, IdGenerator]`.
  */
+@AllowInProcessState({
+  reason:
+    "the idle sweep's resume cursor per workflow is a hint of this process only: a look that starts without it reads from the oldest, so no thread is lost",
+})
 @Injectable({
   deps: [MongoConnection, Clock, ApplicationContext, IdGenerator],
   effect: "writes-db",
@@ -61,7 +66,10 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
   static readonly dataMap: DataMap = EXECUTION_RECORD_DATA_MAP;
 
   /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
-  readonly eraseData = erasingBy(() => this.connection.db, EXECUTION_RECORD_DATA_MAP);
+  readonly eraseData = erasingBy(() => this.connection, EXECUTION_RECORD_DATA_MAP);
+
+  /** Where the last look of each workflow's idle sweep stopped (decision 61): a look goes on from there. */
+  readonly #idleResume: IdleResume = new Map();
 
   constructor(
     private readonly connection: MongoConnection,
@@ -144,7 +152,7 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
     return forgottenStatus(this.connection.db, { tenantId, threadId });
   }
   deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number> {
-    return deleteIdleThreads(this.connection, cutoffs, isEnded);
+    return deleteIdleThreads(this.connection, cutoffs, isEnded, this.#idleResume);
   }
   lastTurns(tenantId: string, threadId: string, limit: number): Promise<Turn[]> {
     return reads.lastRecordsOf(this.connection.db, tenantId, threadId, limit);

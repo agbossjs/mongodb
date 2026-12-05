@@ -1,21 +1,9 @@
-import { ErasureKind, type ErasureOpen, type ErasureSelector } from "@agboss/core";
+import type { ErasureOpen } from "@agboss/core";
 
 /**
- * The text of a selector's block and identity (the core's `blockKeyOf` and `selectorKeyOf`): one active job per
- * tenant, owner, thread or actor hash. TODO(core-export): `selectorKeyOf` and `lookupHashesOfOpen` of
- * `@agboss/core/stores`, the core's text.
+ * TODO(core-export): `lookupHashesOfOpen` is not exported by the core yet (asked of the coordinator); `selectorKeyOf` is the
+ * core's own, `@agboss/core/stores`.
  */
-export function selectorKeyOf(selector: ErasureSelector): string {
-  if (selector.kind === ErasureKind.Actor)
-    return JSON.stringify([selector.tenantId, selector.kind, selector.lookupHash]);
-  return JSON.stringify([
-    selector.tenantId,
-    selector.kind,
-    selector.kind === ErasureKind.Owner ? selector.ownerId : "",
-    selector.kind === ErasureKind.Thread ? selector.threadId : "",
-  ]);
-}
-
 /** The lookup hashes of an actor request: an unfinished job under any is the same job. */
 export const lookupHashesOfOpen = (actor: NonNullable<ErasureOpen["actor"]>): readonly string[] =>
   actor.rewrites.map((rewrite) => rewrite.lookupHash);

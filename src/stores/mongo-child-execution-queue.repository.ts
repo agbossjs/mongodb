@@ -56,7 +56,7 @@ export class MongoChildExecutionQueueRepository extends ChildExecutionQueueRepos
   static readonly dataMap: DataMap = CHILD_QUEUE_DATA_MAP;
 
   /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
-  readonly eraseData = erasingBy(() => this.connection.db, CHILD_QUEUE_DATA_MAP);
+  readonly eraseData = erasingBy(() => this.connection, CHILD_QUEUE_DATA_MAP);
 
   constructor(
     private readonly connection: MongoConnection,

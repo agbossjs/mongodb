@@ -98,7 +98,7 @@ export const A2A_TASK_DATA_MAP: DataMap = {
   collections: {
     agboss_a2a_tasks: collection(
       Delete,
-      { [Tenant]: "tenantId", [Owner]: "ownerId", [Thread]: "contextId" },
+      { [Tenant]: "tenantId", [Owner]: "ownerId", [Thread]: "contextId", [Root]: "taskId" },
       {
         [Payload]: "status",
         [None]:
@@ -107,7 +107,7 @@ export const A2A_TASK_DATA_MAP: DataMap = {
     ),
     agboss_a2a_messages: collection(
       Delete,
-      { [Tenant]: "tenantId", [Owner]: "ownerId", [Thread]: "taskId" },
+      { [Tenant]: "tenantId", [Owner]: "ownerId" },
       {
         [Payload]: "reply",
         [None]: "_id, endpoint, tenantId, ownerId, messageId, requestHash, taskId, savedAt",

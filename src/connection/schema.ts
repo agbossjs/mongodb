@@ -64,7 +64,9 @@ const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescr
     index("by_thread", ascending("tenantId", "threadId", "seq"), true),
   ],
   [Collections.Threads]: () => [
-    index("idle", ascending("workflow", "lastActiveAt"), false, { isSwept: false }),
+    index("idle", ascending("workflow", "lastActiveAt", "tenantId", "threadId"), false, {
+      isSwept: false,
+    }),
   ],
   [Collections.ExecutionSummaries]: () => [
     index("by_thread", ascending("tenantId", "threadId", "memory", "toSeq")),

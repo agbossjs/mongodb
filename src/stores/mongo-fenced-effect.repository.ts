@@ -57,7 +57,7 @@ export class MongoFencedEffectRepository extends FencedEffectRepository {
   static readonly dataMap: DataMap = FENCED_EFFECT_DATA_MAP;
 
   /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
-  readonly eraseData = erasingBy(() => this.connection.db, FENCED_EFFECT_DATA_MAP);
+  readonly eraseData = erasingBy(() => this.connection, FENCED_EFFECT_DATA_MAP);
 
   /** One transactional backend with the other MongoDB stores (agbossjs/agboss#526). */
   static override readonly store: StoreDescriptor = { backend: "mongodb" };

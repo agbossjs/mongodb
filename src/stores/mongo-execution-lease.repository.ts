@@ -62,7 +62,7 @@ export class MongoExecutionLeaseRepository extends MongoErasureLeases {
   static readonly dataMap: DataMap = EXECUTION_LEASE_DATA_MAP;
 
   /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
-  readonly eraseData = erasingBy(() => this.connection.db, EXECUTION_LEASE_DATA_MAP);
+  readonly eraseData = erasingBy(() => this.connection, EXECUTION_LEASE_DATA_MAP);
 
   /** One transactional backend with the other MongoDB stores (agbossjs/agboss#526). */
   static override readonly store: StoreDescriptor = { backend: "mongodb" };

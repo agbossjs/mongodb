@@ -57,7 +57,11 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
     { name: "by_thread", key: up("tenantId", "threadId", "seq"), unique: true },
   ],
   [Collections.Threads]: [
-    { name: "idle", key: up("workflow", "lastActiveAt"), partial: { isSwept: false } },
+    {
+      name: "idle",
+      key: up("workflow", "lastActiveAt", "tenantId", "threadId"),
+      partial: { isSwept: false },
+    },
   ],
   [Collections.Builds]: [
     { name: "by_sequence", key: up("application", "buildSequence"), unique: true },

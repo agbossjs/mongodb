@@ -52,7 +52,7 @@ export class MongoExecutionHistoryRepository extends ExecutionHistoryRepository 
   static readonly dataMap: DataMap = EXECUTION_HISTORY_DATA_MAP;
 
   /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
-  readonly eraseData = erasingBy(() => this.connection.db, EXECUTION_HISTORY_DATA_MAP);
+  readonly eraseData = erasingBy(() => this.connection, EXECUTION_HISTORY_DATA_MAP);
 
   constructor(private readonly connection: MongoConnection) {
     super();

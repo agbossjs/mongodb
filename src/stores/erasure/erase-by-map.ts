@@ -2,13 +2,15 @@ import {
   DataKey,
   DataKind,
   ErasureAction,
-  ErasureKind,
   type DataMap,
   type DataMapCollection,
+  type ErasureTarget,
+  type StoreErasure,
 } from "@agboss/core";
-import type { InMemoryA2ATaskRepository } from "@agboss/core/stores";
-import type { Db, Document, Filter } from "mongodb";
-import { Collections } from "../../connection/collections.js";
+import type { Document, Filter } from "mongodb";
+import type { MongoConnection } from "../../connection/mongodb-connection.js";
+import { CHILDREN, erasedWithChildren, type ChildLink } from "./erase-children.js";
+import { filterOf, reachOf, type Reach } from "./erase-reach.js";
 
 /**
  * A MongoDB store's erasure by its data map (agbossjs/agboss#1469, #1471, ADR-0037): for each collection the map
@@ -21,125 +23,101 @@ import { Collections } from "../../connection/collections.js";
  * multi-document write, safe to run again: a crashed erasure is resumed by the engine and finds what is left.
  */
 
-/**
- * What the core hands an erasing store and takes back. TODO(core-export): `ErasureTarget` and `StoreErasure` of
- * `@agboss/core/stores`; derived from a core store's own `eraseData` until they are exported, so they cannot diverge.
- */
-type ErasureTarget = Parameters<InMemoryA2ATaskRepository["eraseData"]>[0];
-type StoreErasure = Awaited<ReturnType<InMemoryA2ATaskRepository["eraseData"]>>;
-
 /** The fields of the collection that hold a payload: what a tombstone or a clear nulls. */
 const payloadFieldsOf = (collection: DataMapCollection): string[] =>
   Object.entries(collection.columns)
     .filter(([, kind]) => kind === DataKind.Payload)
     .map(([name]) => name);
 
-interface Reach {
-  readonly roots: readonly string[];
-  readonly threads: readonly string[];
-  readonly executions: readonly string[];
+/** What an erasure did, per action. */
+interface Outcome {
+  readonly erased: Record<string, number>;
+  readonly tombstoned: Record<string, number>;
+  readonly cleared: Record<string, number>;
 }
 
-/** The roots, threads and executions a scope reaches. */
-async function reachOf(db: Db, target: ErasureTarget): Promise<Reach> {
-  const { roots, threads } = await target.keys();
-  const ids =
-    roots.length === 0
-      ? []
-      : await db
-          .collection<{ _id: string; tenantId: string; rootExecutionId?: string }>(
-            Collections.ExecutionIds,
-          )
-          .distinct("_id", {
-            tenantId: target.scope.tenantId,
-            rootExecutionId: { $in: [...roots] },
-          });
-  return { roots, threads, executions: [...new Set([...roots, ...ids])] };
-}
+/** The collections of the map that hang on `parent`. */
+const childrenOf = (map: DataMap, parent: string): ReadonlyMap<string, ChildLink> =>
+  new Map(
+    Object.entries(CHILDREN).filter(
+      ([name, link]) => link.parent === parent && name in map.collections,
+    ),
+  );
 
-/** The clause of the scope's own key, when the collection carries it. */
-function ownClauseOf(keys: DataMapCollection["keys"], scope: ErasureTarget["scope"]): Document[] {
-  const tenant = keys[DataKey.Tenant];
-  const owner = keys[DataKey.Owner];
-  const thread = keys[DataKey.Thread];
-  if (scope.kind === ErasureKind.Tenant && tenant !== undefined)
-    return [{ [tenant]: scope.tenantId }];
-  if (scope.kind === ErasureKind.Owner && owner !== undefined) return [{ [owner]: scope.ownerId }];
-  if (scope.kind === ErasureKind.Thread && thread !== undefined)
-    return [{ [thread]: scope.threadId }];
-  return [];
-}
-
-/** The clauses through the keys a collection reaches the scope by: its threads, its roots, the executions of its trees. */
-function reachClausesOf(
-  keys: DataMapCollection["keys"],
-  scope: ErasureTarget["scope"],
-  reach: Reach,
-): Document[] {
-  const thread = keys[DataKey.Thread];
-  const root = keys[DataKey.Root];
-  const execution = keys[DataKey.Execution];
-  return [
-    ...(scope.kind === ErasureKind.Owner && thread !== undefined
-      ? [{ [thread]: { $in: [...reach.threads] } }]
-      : []),
-    ...(root === undefined ? [] : [{ [root]: { $in: [...reach.roots] } }]),
-    ...(execution === undefined ? [] : [{ [execution]: { $in: [...reach.executions] } }]),
-  ];
-}
-
-/** The filter of the scope's documents of a collection: its tenant too when it has one; `undefined` when no key reaches it. */
-function filterOf(
-  collection: DataMapCollection,
+/** Whether `name` hangs on a parent the map has and the scope reaches: it is selected through it. */
+function selectedViaParent(
+  map: DataMap,
+  name: string,
   target: ErasureTarget,
   reach: Reach,
-): Filter<Document> | undefined {
-  const { scope } = target;
-  const own = ownClauseOf(collection.keys, scope);
-  // a tenant's own key selects the whole collection
-  if (scope.kind === ErasureKind.Tenant && own.length === 1) return own[0];
-  const clauses = [...own, ...reachClausesOf(collection.keys, scope, reach)];
-  if (clauses.length === 0) return undefined;
-  const tenantField = collection.keys[DataKey.Tenant];
-  const selected: Document = clauses.length === 1 ? { ...clauses[0] } : { $or: clauses };
-  return tenantField === undefined
-    ? selected
-    : { $and: [{ [tenantField]: scope.tenantId }, selected] };
+): boolean {
+  const link = CHILDREN[name];
+  const parent = link === undefined ? undefined : map.collections[link.parent];
+  return parent !== undefined && filterOf(parent, target, reach) !== undefined;
 }
 
-/** Executes the map's erasure for the target; what was deleted, tombstoned and cleared per collection. */
+/** The collections that say which threads an owner holds go last: a crash after them would lose the way to the rest. */
+function inOrderOf(map: DataMap): [string, DataMapCollection][] {
+  const holdsThreads = (keys: DataMapCollection["keys"]): number =>
+    Number(keys[DataKey.Owner] !== undefined && keys[DataKey.Thread] !== undefined);
+  return Object.entries(map.collections).sort(
+    ([, a], [, b]) => holdsThreads(a.keys) - holdsThreads(b.keys),
+  );
+}
+
+/** One collection's action on the documents `filter` selects. */
+async function applied(
+  connection: MongoConnection,
+  map: DataMap,
+  name: string,
+  collection: DataMapCollection,
+  filter: Filter<Document> | undefined,
+  outcome: Outcome,
+): Promise<void> {
+  const documents = connection.db.collection(name);
+  if (collection.erasure === ErasureAction.Delete) {
+    const children = childrenOf(map, name);
+    // a parent never goes alone: its children go in the same transaction, or are left with no way to be found
+    if (filter !== undefined && children.size > 0) {
+      outcome.erased[name] ??= 0;
+      await erasedWithChildren(connection, name, filter, children, outcome.erased);
+      return;
+    }
+    const own = filter === undefined ? 0 : (await documents.deleteMany(filter)).deletedCount;
+    outcome.erased[name] = (outcome.erased[name] ?? 0) + own;
+    return;
+  }
+  if (filter === undefined) return;
+  const nulled = Object.fromEntries(payloadFieldsOf(collection).map((field) => [field, null]));
+  const changed = (await documents.updateMany(filter, { $set: nulled })).modifiedCount;
+  if (collection.erasure === ErasureAction.PayloadTombstone) outcome.tombstoned[name] = changed;
+  else outcome.cleared[name] = changed;
+}
+
+/**
+ * Executes the map's erasure for the target; what was deleted, tombstoned and cleared per collection. A child collection
+ * goes with the parent documents the scope selects (`erasedWithChildren`), and by its own keys too when it has the scope's.
+ */
 export async function erasedByMap(
-  db: Db,
+  connection: MongoConnection,
   map: DataMap,
   target: ErasureTarget,
 ): Promise<StoreErasure> {
-  const erased: Record<string, number> = {};
-  const tombstoned: Record<string, number> = {};
-  const cleared: Record<string, number> = {};
+  const outcome: Outcome = { erased: {}, tombstoned: {}, cleared: {} };
   const notSelected: string[] = [];
-  const reach = await reachOf(db, target);
-  for (const [name, collection] of Object.entries(map.collections)) {
+  const reach = await reachOf(connection.db, map, target);
+  for (const [name, collection] of inOrderOf(map)) {
     if (collection.erasure === ErasureAction.Keep) continue;
     const filter = filterOf(collection, target, reach);
-    if (filter === undefined) {
+    if (filter === undefined && !selectedViaParent(map, name, target, reach))
       notSelected.push(name);
-      continue;
-    }
-    const documents = db.collection(name);
-    if (collection.erasure === ErasureAction.Delete) {
-      erased[name] = (await documents.deleteMany(filter)).deletedCount;
-      continue;
-    }
-    const nulled = Object.fromEntries(payloadFieldsOf(collection).map((field) => [field, null]));
-    const changed = (await documents.updateMany(filter, { $set: nulled })).modifiedCount;
-    if (collection.erasure === ErasureAction.PayloadTombstone) tombstoned[name] = changed;
-    else cleared[name] = changed;
+    else await applied(connection, map, name, collection, filter, outcome);
   }
-  return { erased, tombstoned, cleared, notSelected };
+  return { ...outcome, notSelected };
 }
 
-/** The store's `eraseData` over its map: `readonly eraseData = erasingBy(() => this.connection.db, MAP)`. */
+/** The store's `eraseData` over its map: `readonly eraseData = erasingBy(() => this.connection, MAP)`. */
 export const erasingBy =
-  (db: () => Db, map: DataMap) =>
+  (connection: () => MongoConnection, map: DataMap) =>
   (target: ErasureTarget): Promise<StoreErasure> =>
-    erasedByMap(db(), map, target);
+    erasedByMap(connection(), map, target);

@@ -41,7 +41,7 @@ export class MongoExecutionAuditLogRepository extends ExecutionAuditLogRepositor
   static readonly dataMap: DataMap = EXECUTION_AUDIT_LOG_DATA_MAP;
 
   /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
-  readonly eraseData = erasingBy(() => this.connection.db, EXECUTION_AUDIT_LOG_DATA_MAP);
+  readonly eraseData = erasingBy(() => this.connection, EXECUTION_AUDIT_LOG_DATA_MAP);
 
   constructor(private readonly connection: MongoConnection) {
     super();

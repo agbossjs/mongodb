@@ -61,7 +61,7 @@ export class MongoA2ADirectMessageRepository extends A2ADirectMessageRepository 
   static readonly dataMap: DataMap = A2A_DIRECT_MESSAGE_DATA_MAP;
 
   /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
-  readonly eraseData = erasingBy(() => this.connection.db, A2A_DIRECT_MESSAGE_DATA_MAP);
+  readonly eraseData = erasingBy(() => this.connection, A2A_DIRECT_MESSAGE_DATA_MAP);
 
   static override readonly store: StoreDescriptor = { backend: "mongodb" };
 

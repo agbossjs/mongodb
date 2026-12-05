@@ -17,6 +17,11 @@ export interface ResultDocument {
   storedAt: Date;
   /** When the result may be removed (`now + ttl` of the call), `null` for `Ttl.Forever`. */
   expiresAt: Date | null;
+  /** What an erasure selects the row by (#1471): the key's tenant and tree, and the owner and thread when it names them. */
+  tenantId: string;
+  rootExecutionId: string;
+  ownerId?: string;
+  threadId?: string;
   /** A business key's (#508): the fingerprint as given — `""` kept as `""`, none as `null`. */
   fingerprint?: string | null;
   /** A business key's: the step that wrote it. */
@@ -56,6 +61,10 @@ export function resultDocumentOf(key: EffectKey, text: string, now: Date): Resul
     result: text,
     storedAt: now,
     expiresAt: key.expiresAt,
+    tenantId: key.tenantId,
+    rootExecutionId: key.rootExecutionId ?? key.leaseExecutionId,
+    ...(key.ownerId === undefined ? {} : { ownerId: key.ownerId }),
+    ...(key.threadId === undefined ? {} : { threadId: key.threadId }),
   };
   if (key.businessKey === undefined) return stored;
   const { fingerprint, origin } = storedKeyFactsOf(key);

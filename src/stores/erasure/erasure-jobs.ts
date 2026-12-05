@@ -10,7 +10,8 @@ import type { ClientSession, Collection, Db, Filter } from "mongodb";
 
 import { Collections } from "../../connection/collections.js";
 import { jobOf, type BlockDocument, type JobDocument } from "./erasure-job-documents.js";
-import { lookupHashesOfOpen, selectorKeyOf } from "./erasure-selectors.js";
+import { selectorKeyOf } from "@agboss/core/stores";
+import { lookupHashesOfOpen } from "./erasure-selectors.js";
 
 /**
  * The durable erasure jobs and their blocks on MongoDB (agbossjs/agboss#1469, #1471, ADR-0037):

@@ -68,7 +68,7 @@ export class MongoMeshRequestRepository extends MeshRequestRepository {
   static readonly dataMap: DataMap = MESH_REQUEST_DATA_MAP;
 
   /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
-  readonly eraseData = erasingBy(() => this.connection.db, MESH_REQUEST_DATA_MAP);
+  readonly eraseData = erasingBy(() => this.connection, MESH_REQUEST_DATA_MAP);
 
   constructor(private readonly connection: MongoConnection) {
     super();

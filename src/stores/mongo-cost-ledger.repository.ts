@@ -108,7 +108,7 @@ export class MongoCostLedgerRepository extends CostLedgerRepository {
   static readonly dataMap: DataMap = COST_LEDGER_DATA_MAP;
 
   /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
-  readonly eraseData = erasingBy(() => this.connection.db, COST_LEDGER_DATA_MAP);
+  readonly eraseData = erasingBy(() => this.connection, COST_LEDGER_DATA_MAP);
 
   constructor(private readonly connection: MongoConnection) {
     super();

@@ -285,6 +285,29 @@ database with no counters starts at the epoch, "never pruned".
 - **Sharded clusters** are accepted by the start check; the tests and the fault suite run on a
   replica set only.
 
+### The tree's fence document and what it serializes (agbossjs/agboss#1336, #1471)
+
+Every tree has one document in `agboss_tree_fences`: its marks (cancel, stop, pause, the framework's hold) and its
+`erasedAt`. **Every fenced write of the tree writes it first** — a fenced effect, an outbound call, a pause open, a
+checkpoint `put` and `putWrites`, a history save, a queued child, a tree key — so a mark and a write are ordered by that one
+document: of an erasure's `erasedAt` and a write, the one that commits second conflicts and runs again on a snapshot
+that holds the other, never both. The price is contention on that document: two writes of ONE tree (a parallel
+branch's two checkpoints, two children's fenced effects) serialize on it, and MongoDB answers the loser with a
+`WriteConflict` the store retries (bounded, inside the write's own transaction). Trees do not contend with each other,
+and a root's lease renewal does not write this document. If one tree writes checkpoints from many parallel branches,
+keep the work of a fenced effect short (the document stays locked until its transaction commits).
+
+**Erasure** (`eraseData`) deletes what a scope's keys select by the stores' data maps. A notice of a pause
+(`agboss_pause_notices`) and a message of an A2A task (`agboss_a2a_messages`) hang on their parent: for an owner's or
+a thread's erasure they go with the pauses and tasks the scope selects, by `(tenantId, pauseId)` and
+`(tenantId, taskId)`, in one transaction per batch of parents — children before parents, so a crash leaves none
+without a way to be found. `agboss_mesh_requests` is selected by the tenant only: an owner's or a thread's erasure
+reports it in `notSelected`. The anonymised actors' rewrites (`agboss_actor_rewrites`) are deleted by the
+paused-execution store on a tenant erasure, and by nothing else. The idle-thread sweep (`deleteIdleThreads`) pages by
+the keyset `(lastActiveAt, tenantId, threadId)` from where its last look stopped, so threads it kept never hide the
+idle ones behind them; an erasure of an owner reads the owner's threads before it deletes anything and reaches them
+through the fence documents' thread ids as well, so a sweep that removes a thread meanwhile loses no document.
+
 ## Semantics per operation
 
 - **A read in a MongoDB transaction does not lock.** So every fence check is a **write**: the lease

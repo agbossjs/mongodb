@@ -9,6 +9,7 @@ import { deleteIdleThreads, type IsRunEnded } from "../../src/stores/records/rec
 import { idOf } from "../../src/stores/keys.js";
 
 const CUTOFF = new Date("2026-01-05T09:00:00.000Z");
+const ACTIVE = new Date("2026-01-05T08:00:00.000Z");
 const SESSION = { id: "session" };
 const THREAD = { tenantId: "default", threadId: "thread-1" };
 
@@ -39,7 +40,8 @@ function recording(setup: Setup = {}) {
           log.push([name, "limit", limit]);
           return cursor;
         },
-        toArray: () => Promise.resolve([{ _id: idOf("default", "thread-1"), ...THREAD }]),
+        toArray: () =>
+          Promise.resolve([{ _id: idOf("default", "thread-1"), ...THREAD, lastActiveAt: ACTIVE }]),
       };
       return cursor;
     },
@@ -96,9 +98,9 @@ describe("the memory sweep's commands", () => {
         Collections.Threads,
         "find",
         { workflow: "desk-workflow", isSwept: false, lastActiveAt: { $lt: CUTOFF } },
-        { projection: { tenantId: 1, threadId: 1 } },
+        { projection: { tenantId: 1, threadId: 1, lastActiveAt: 1 } },
       ],
-      [Collections.Threads, "sort", { lastActiveAt: 1 }],
+      [Collections.Threads, "sort", { lastActiveAt: 1, tenantId: 1, threadId: 1 }],
       [Collections.Threads, "limit", 100],
       [Collections.ExecutionRecords, "distinct", "runId", THREAD],
       [
@@ -208,5 +210,56 @@ describe("the memory sweep's commands", () => {
     expect(await sweep(connection, () => Promise.resolve(false))).toBe(0);
 
     expect(log.map((one) => one[1])).not.toContain("updateOne");
+  });
+});
+
+describe("agbossjs/agboss decision 61: the sweep's resume keyset", () => {
+  it("a full page keeps its last thread as the cursor of the next look, a short page wraps it", async () => {
+    const full = Array.from({ length: 100 }, (_, n) => ({
+      tenantId: "default",
+      threadId: `thread-${String(n).padStart(3, "0")}`,
+      lastActiveAt: ACTIVE,
+    }));
+    const finds: unknown[] = [];
+    const pages = [full, []];
+    const collection = (name: string) => ({
+      find: (filter: unknown) => {
+        finds.push(filter);
+        const cursor = {
+          sort: () => cursor,
+          limit: () => cursor,
+          toArray: () => Promise.resolve(pages.shift() ?? []),
+        };
+        return cursor;
+      },
+      distinct: () => Promise.resolve([]),
+      updateOne: () => Promise.resolve({ matchedCount: 0 }),
+      name,
+    });
+    const connection = {
+      db: { collection },
+      inTransaction: (work: (t: unknown) => unknown) =>
+        Promise.resolve(work({ db: { collection }, session: SESSION })),
+    } as never;
+    const resume = new Map();
+
+    await deleteIdleThreads(
+      connection,
+      new Map([["desk-workflow", CUTOFF]]),
+      () => Promise.resolve(false),
+      resume,
+    );
+
+    expect(finds[1]).toStrictEqual({
+      workflow: "desk-workflow",
+      isSwept: false,
+      lastActiveAt: { $lt: CUTOFF },
+      $or: [
+        { lastActiveAt: { $gt: ACTIVE } },
+        { lastActiveAt: ACTIVE, tenantId: { $gt: "default" } },
+        { lastActiveAt: ACTIVE, tenantId: "default", threadId: { $gt: "thread-099" } },
+      ],
+    });
+    expect(resume.has("desk-workflow")).toBe(false);
   });
 });

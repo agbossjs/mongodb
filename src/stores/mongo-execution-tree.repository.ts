@@ -48,7 +48,7 @@ export class MongoExecutionTreeRepository extends ExecutionTreeRepository {
   static readonly dataMap: DataMap = EXECUTION_TREE_DATA_MAP;
 
   /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
-  readonly eraseData = erasingBy(() => this.connection.db, EXECUTION_TREE_DATA_MAP);
+  readonly eraseData = erasingBy(() => this.connection, EXECUTION_TREE_DATA_MAP);
 
   constructor(private readonly connection: MongoConnection) {
     super();

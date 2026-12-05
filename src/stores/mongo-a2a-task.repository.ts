@@ -78,7 +78,7 @@ export class MongoA2ATaskRepository extends A2ATaskRepository {
   static readonly dataMap: DataMap = A2A_TASK_DATA_MAP;
 
   /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
-  readonly eraseData = erasingBy(() => this.connection.db, A2A_TASK_DATA_MAP);
+  readonly eraseData = erasingBy(() => this.connection, A2A_TASK_DATA_MAP);
 
   static override readonly store: StoreDescriptor = { backend: "mongodb" };
 

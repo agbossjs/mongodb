@@ -32,7 +32,7 @@ import { reassignIn, type PauseParts } from "./pause-reassign.js";
  */
 export abstract class MongoPauseTransitions extends MongoPauseBase {
   findOrCreateByStepKey(pause: PauseRecord): Promise<PauseRecord> {
-    return findOrCreatePause(this.connection.db, pause);
+    return findOrCreatePause(this.connection, pause);
   }
 
   async findByTenantIdAndPauseId(

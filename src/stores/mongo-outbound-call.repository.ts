@@ -67,7 +67,7 @@ export class MongoOutboundCallRepository extends OutboundCallRepository {
   static readonly dataMap: DataMap = OUTBOUND_CALL_DATA_MAP;
 
   /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
-  readonly eraseData = erasingBy(() => this.connection.db, OUTBOUND_CALL_DATA_MAP);
+  readonly eraseData = erasingBy(() => this.connection, OUTBOUND_CALL_DATA_MAP);
 
   /** One transactional backend with the other MongoDB stores (agbossjs/agboss#526). */
   static override readonly store: StoreDescriptor = { backend: "mongodb" };
@@ -111,6 +111,8 @@ export class MongoOutboundCallRepository extends OutboundCallRepository {
       const document: OutboundCallDocument = {
         _id: callIdOf(key),
         ...{ seq, record, tenantId: key.tenantId, rootExecutionId: intent.rootExecutionId },
+        ...(key.ownerId === undefined ? {} : { ownerId: key.ownerId }),
+        ...(key.threadId === undefined ? {} : { threadId: key.threadId }),
         ...{ status: record.status, attempt: record.attempt, attemptOwner: record.attemptOwner },
         expiresAt: null,
       };
