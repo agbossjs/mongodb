@@ -95,15 +95,27 @@ function driverVersion(): string {
  * server's `pool.checkedOut` a `Set`; `undefined` when all are there.
  */
 export function missingDriverInternal(client: MongoClient): string | undefined {
-  const topology = member(client, "topology");
+  const topology = read(client, "topology");
   if (typeof topology !== "object" || topology === null) return "client.topology (an object)";
-  if (typeof member(topology, "close") !== "function") return "client.topology.close (a function)";
-  const servers = member(member(topology, "s"), "servers");
+  if (typeof read(topology, "close") !== "function") return "client.topology.close (a function)";
+  const servers = read(read(topology, "s"), "servers");
   if (!(servers instanceof Map)) return "client.topology.s.servers (a Map)";
   for (const server of servers.values())
-    if (!(member(member(server, "pool"), "checkedOut") instanceof Set))
+    if (!(read(read(server, "pool"), "checkedOut") instanceof Set))
       return "client.topology.s.servers[].pool.checkedOut (a Set)";
   return undefined;
+}
+
+/**
+ * One internal as the check reads it (agbossjs/agboss#1349): a getter the driver reshaped to throw is the internal missing —
+ * never the driver's own error, which would escape as an untyped one with the driver's text.
+ */
+function read(target: unknown, key: string): unknown {
+  try {
+    return member(target, key);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
