@@ -149,10 +149,14 @@ export const SHARDS = {
   },
   // the erasure of the lease store (agbossjs/agboss#1469, #1471): one unfinished job per selector, the runner's epoch and
   // lease, a cancel in phase 1 only, the claim refused by a block and by `erasedAt`, the irreversible `erasedAt`, the
-  // erasure by the data map, and the guard every payload write takes in its own transaction
+  // erasure by the data map, and the guard every payload write takes in its own transaction; with the actors (the specs, their
+  // guard, the anonymisation of one actor's rows, the reach of an owner, the thread owners: agbossjs/agboss#1469, #1471)
   erasure: {
-    mutate: ["src/stores/erasure/erasure-*.ts", "src/stores/erasure/erase-by-map.ts"],
-    tests: [CONFORMANCE, "tests/stores/{erasure*,tree-fence-faults}.test.ts"],
+    mutate: ["src/stores/erasure/{erasure-*,erase-*,thread-owners}.ts", "src/stores/actors/*.ts"],
+    tests: [
+      CONFORMANCE,
+      "tests/stores/{erase,actor,claim-thread-owner,tree-fence-faults}*.test.ts",
+    ],
     contracts: ["executionLease"],
   },
   // the build and snapshot store (agbossjs/agboss#1465): a rank drawn once per build under a unique index, a stamp
@@ -205,10 +209,7 @@ export const SHARDS = {
   },
   // the `agboss-mongodb` command (agbossjs/agboss#891): its arguments, its exit codes, and the
   // passwords it never prints
-  cli: {
-    mutate: ["src/cli.ts"],
-    tests: ["tests/cli/*.test.ts"],
-  },
+  cli: { mutate: ["src/cli.ts"], tests: ["tests/cli/*.test.ts"] },
   // the connection's assembly (agbossjs/agboss#891, #1017, #1104): its client and its checks, the
   // transaction and the commit it reads, the start that is retried after a failure, the stop
   connection: {
