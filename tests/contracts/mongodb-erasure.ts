@@ -23,6 +23,7 @@ import {
 } from "../../src/index.js";
 import { RecordingLogger } from "../support/recording-logger.js";
 import { emptyAll, type TestDatabase } from "../support/database.js";
+import { Collections } from "../../src/connection/collections.js";
 import { CONTRACT_ROWS } from "./mongodb-sets.js";
 import { instanceConnection } from "./mongodb-store.js";
 
@@ -40,12 +41,13 @@ function textOf(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** Every document of every collection of the database, as raw rows. */
+/** Every document of every collection of the database (but the schema version's), as raw rows. */
 async function rawRowsOf(connection: MongoConnection): Promise<readonly RawRow[]> {
   const collections = await connection.db.listCollections({}, { nameOnly: true }).toArray();
   const rows: RawRow[] = [];
   for (const { name } of collections) {
-    if (name.startsWith("system.") || name === CONTRACT_ROWS) continue;
+    if (name.startsWith("system.") || name === CONTRACT_ROWS || name === Collections.SchemaVersion)
+      continue;
     for (const document of await connection.db.collection(name).find().toArray())
       rows.push({
         collection: name,
