@@ -28,14 +28,23 @@ afterEach(async () => {
 const settles = (bound: number): number => seconds(bound) + 3000;
 
 /**
- * The warnings that say the watch lost its stream. A stream is lost once per liveness expiry: a ping
- * unanswered within half the bound. The kill of the dropped stream's cursor warns separately and
- * only when its own connection is too slow to answer (never fatal, #1088), so on a loaded runner
- * the count of all warnings is the machine's, not the watch's (#1182: a second warning in the 4 s
- * window, its stream reopened and lost again, or its cursor kill late).
+ * The watch's warnings, each of a kind the guarantee allows (agbossjs/agboss#1254): the stream is lost, or the kill of a
+ * dropped stream's cursor could not be done. A stream is lost once per liveness expiry: a ping unanswered within half
+ * the bound. The kill warns separately and only when its own connection is too slow to answer (never fatal, #1088), and
+ * at most once per dropped stream, so the kills are never more than the losses. Any other warning (a duplicate, an
+ * unknown one, the cursor listener's) fails the test with its text, so a warning the watch has no reason to give cannot
+ * pass as a loss. The count of all warnings is the machine's, not the watch's (#1182), so only the losses are returned.
  */
-const lostWarnings = (logger: RecordingLogger): number =>
-  logger.entries.filter((entry) => entry.message.includes("change stream is lost")).length;
+const lostWarnings = (logger: RecordingLogger): number => {
+  const messages = logger.entries.map((entry) => entry.message);
+  const lost = messages.filter((message) => message.includes("change stream is lost")).length;
+  const killed = messages.filter((message) =>
+    message.includes("dropped change stream's cursor could not be killed"),
+  ).length;
+  expect(messages.length, messages.join(" | ")).toBe(lost + killed);
+  expect(killed, messages.join(" | ")).toBeLessThanOrEqual(lost);
+  return lost;
+};
 
 /**
  * Waits until the watch is quiet: no new warning and no new wake for one `settles(bound)`, and
