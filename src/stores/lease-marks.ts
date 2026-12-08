@@ -250,10 +250,11 @@ export async function marksOf(db: Db, tree: Tree): Promise<TreeMarks> {
   };
 }
 
-/** The tree's external pause and its fence. */
+/** The tree's external pause and its fence, and the framework's hold beside them (#1458). */
 export async function pauseMarksOf(db: Db, tree: Tree): Promise<PauseMarks> {
   const marks = await marksOf(db, tree);
   return {
+    ...(marks.hold === undefined ? {} : { hold: marks.hold }),
     ...(marks.pause === undefined ? {} : { pause: marks.pause }),
     ...(marks.fencedThroughToken === undefined
       ? {}

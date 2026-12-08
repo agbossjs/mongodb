@@ -50,12 +50,21 @@ function sentBy(connection: MongoConnection): Document[] {
   return sent;
 }
 
+/** The plan the server runs, as text: the winning plan, never the ones it rejected (a rejected one may sort or scan). */
+function winningPlanOf(explain: Document): string {
+  const planner =
+    (explain as { queryPlanner?: { winningPlan?: unknown } }).queryPlanner ??
+    (explain as { stages?: { $cursor?: { queryPlanner?: { winningPlan?: unknown } } }[] })
+      .stages?.[0]?.$cursor?.queryPlanner;
+  return JSON.stringify(planner?.winningPlan ?? explain);
+}
+
 /** The plan of `command` as text; a command that reads or writes by an index only. */
 async function expectIndexed(connection: MongoConnection, command: Document): Promise<void> {
   const explainable = Object.fromEntries(
     Object.entries(command).filter(([field]) => !SESSION_FIELDS.has(field)),
   );
-  const plan = JSON.stringify(
+  const plan = winningPlanOf(
     await connection.db.command({ explain: explainable, verbosity: "queryPlanner" }),
   );
   const named = `${JSON.stringify(explainable)}\n${plan}`;
@@ -84,7 +93,13 @@ async function expectAllIndexed(
   sent: readonly Document[],
 ): Promise<void> {
   expect(sent.length).toBeGreaterThan(0);
-  for (const command of sent) await expectIndexed(connection, command);
+  // every command, so a failure names all the missing indexes at once
+  const failed: string[] = [];
+  for (const command of sent)
+    await expectIndexed(connection, command).catch((error: unknown) => {
+      failed.push((error as Error).message.split("\n")[0] ?? "");
+    });
+  expect(failed, "a command is answered by no index").toEqual([]);
 }
 
 describe("agbossjs/mongodb#55 AC2: no command of a keyset read, the sweep or an erasure scans a collection", () => {

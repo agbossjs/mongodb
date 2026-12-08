@@ -132,9 +132,9 @@ describe("agbossjs/agboss#1213: a save", () => {
 
     Object.defineProperty(connection, "db", { value: failing(serverError(11000), true) });
     expect(await queue.saveIfAbsent(child("dup", 2, 0))).toBe(false);
-    expect((await rawQueue().findOne({ _id: idOf("default", "dup") }))?.status).toBe(
-      ExecutionRecordStatus.Queued,
-    );
+    // the save is one transaction with the erased check (#1471): the update that was applied and then answered with the error
+    // is rolled back with it, so a refused save leaves no row
+    expect(await rawQueue().findOne({ _id: idOf("default", "dup") })).toBeNull();
 
     for (const error of [serverError(13), new Error("the connection was lost")]) {
       Object.defineProperty(connection, "db", { value: failing(error, false) });

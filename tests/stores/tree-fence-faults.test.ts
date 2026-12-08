@@ -268,11 +268,15 @@ describe("a reclaim under a framework hold", () => {
 
     expect(again.token).toBe(lease.token + 1);
     expect((await one.leases.pauseOf(tree("held"))).fencedThroughToken).toBe(again.token);
-    for (const stale of [lease, again]) {
+    // the lease is checked before the tree's fences: the reclaimed token is no longer the lease's, the new one is fenced
+    for (const [stale, code] of [
+      [lease, "execution.lease-lost.fenced"],
+      [again, "execution.paused.fenced"],
+    ] as const) {
       const refused = await rejection(
         one.effects.runOnce(keyOf(stale, `w${String(stale.token)}`), () => ({ r: 1 })),
       );
-      expect(refused).toMatchObject({ code: "execution.paused.fenced" });
+      expect(refused).toMatchObject({ code });
     }
   });
 });

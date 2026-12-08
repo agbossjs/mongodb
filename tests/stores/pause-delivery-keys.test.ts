@@ -176,6 +176,7 @@ describe("agbossjs/agboss#81: the first notice of a mailbox, and one that follow
       ...{ _id: mailboxIdOf("default", "new", AUDIT), tenantId: "default", pauseId: "new" },
       ...{ recipient: AUDIT, delivered: 0, attempts: 0, isDead: false, problem: null },
       ...{ claimToken: null, claimedUntil: null, headWrittenAt: NEXT, nextAttemptAt: NEXT },
+      actorIds: [],
       notices: [{ seq: 1, kind: PauseNoticeKind.Opened, writtenAt: NEXT }],
     });
   });
@@ -198,7 +199,7 @@ describe("agbossjs/agboss#81: the first notice of a mailbox, and one that follow
     );
 
     expect(await rowOf("idle")).toEqual({
-      ...{ delivered: 2, attempts: 0, problem: null, isDead: false },
+      ...{ delivered: 2, attempts: 0, problem: null, isDead: false, actorIds: [] },
       ...{ headWrittenAt: NEXT, nextAttemptAt: NEXT, claimToken: null, claimedUntil: null },
     });
   });

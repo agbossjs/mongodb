@@ -103,7 +103,7 @@ export abstract class MongoBuildResting
           .collection<BuildDocument>(Collections.Builds)
           .distinct(
             "snapshotHash",
-            { application, registeredAt: { $gte: new Date(since) } },
+            { application, registeredAt: { $gt: new Date(since) } },
             { session },
           ),
         await this.#restingHashes(db, session, application),

@@ -21,9 +21,9 @@ export const FENCED_EFFECT_DATA_MAP: DataMap = {
       PayloadTombstone,
       { [Tenant]: "tenantId", [Owner]: "ownerId", [Thread]: "threadId", [Root]: "rootExecutionId" },
       {
-        [Payload]: "result, origin",
-        [None]:
-          "_id, token, storedAt, expiresAt, fingerprint, tenantId, ownerId, threadId, rootExecutionId",
+        // the business key's fingerprint is a hash of what a person wrote: a payload, erased with the result (#1471)
+        [Payload]: "result, origin, fingerprint",
+        [None]: "_id, token, storedAt, expiresAt, tenantId, ownerId, threadId, rootExecutionId",
       },
     ),
     agboss_fenced_effect_marks: collection(

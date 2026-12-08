@@ -231,13 +231,13 @@ describe("agbossjs/agboss#1030 AC2: a search is an index scan, never a sort in m
       { anomalyCount: { $gt: 0 }, startedMs: { $gte: 0 } },
     ];
     for (const filter of filters) {
-      const plan = JSON.stringify(
-        await collection
-          .find(filter)
-          .sort({ startedMs: 1, tenantId: 1, executionId: 1 })
-          .limit(11)
-          .explain("queryPlanner"),
-      );
+      const explained = (await collection
+        .find(filter)
+        .sort({ startedMs: 1, tenantId: 1, executionId: 1 })
+        .limit(11)
+        .explain("queryPlanner")) as { queryPlanner: { winningPlan: unknown } };
+      // the plan the server runs: the plans it rejected may sort, they are never run
+      const plan = JSON.stringify(explained.queryPlanner.winningPlan);
       expect(plan).toContain("IXSCAN");
       expect(plan).not.toContain("COLLSCAN");
       expect(plan).not.toContain('"stage":"SORT"');

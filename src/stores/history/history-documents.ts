@@ -104,13 +104,14 @@ export const savePipelineOf = (
 const Stored = z.object({
   record: z.string(),
   executionId: z.string().optional(),
+  startedAt: z.date().nullable().optional(),
   feedback: z.array(z.string()).optional(),
   anomalies: z.array(z.string()).optional(),
 });
 
 /** The record of a document. */
 export const historyRecordOf = (row: unknown): ExecutionHistoryRecord => {
-  const { record, executionId, feedback, anomalies } = readDocument(
+  const { record, executionId, startedAt, feedback, anomalies } = readDocument(
     "execution history record",
     row,
     Stored,
@@ -124,6 +125,8 @@ export const historyRecordOf = (row: unknown): ExecutionHistoryRecord => {
     typeof parsed === "object" && parsed !== null
       ? {
           ...parsed,
+          // the keyset's position never moves: the first start stays whatever a later save of the record says
+          ...(startedAt instanceof Date ? { startedAt: startedAt.toISOString() } : {}),
           feedback: marks("execution history feedback", feedback),
           anomalies: marks("execution history anomaly", anomalies),
         }

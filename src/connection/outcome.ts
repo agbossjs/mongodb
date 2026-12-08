@@ -1,3 +1,4 @@
+import { AGBossError } from "@agboss/core";
 import {
   isStoreOutcomeUnknown,
   StoreError,
@@ -90,9 +91,18 @@ export function commitErrorOf(error: unknown): StoreOutcomeUnknown {
   return isStoreOutcomeUnknown(error) ? error : unknown("commitTransaction", error);
 }
 
-/** `error` of a single-command write (`isMulti`: of many documents): as it is when the server proved nothing was applied, else unknown. */
+/**
+ * `error` of a single-command write (`isMulti`: of many documents): as it is when the server proved nothing was applied, else
+ * unknown. An error the framework itself raised (an erased tree, an erasure in progress: the store's own check, made inside the
+ * write's transaction, which then aborts) is never a driver's: nothing was applied, and it is the caller's to see as it is.
+ */
 export function writeErrorOf(operation: string, error: unknown, isMulti = false): unknown {
-  if (isStoreOutcomeUnknown(error) || provesNotApplied(error, isMulti)) return error;
+  if (
+    isStoreOutcomeUnknown(error) ||
+    error instanceof AGBossError ||
+    provesNotApplied(error, isMulti)
+  )
+    return error;
   return unknown(operation, error);
 }
 

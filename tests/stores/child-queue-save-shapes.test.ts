@@ -7,10 +7,16 @@ import { describe, expect, it } from "vitest";
 import { MongoChildExecutionQueueRepository } from "../../src/index.js";
 
 const dbOf = (collection: object): Db => ({ collection: () => collection }) as never;
-const connectionOf = (collection: object) => ({ db: dbOf(collection) }) as never;
+/** The save runs in a transaction with the erased check (#1471): the fake's transaction hands the same fake database. */
+const connectionOf = (collection: object) =>
+  ({
+    db: dbOf(collection),
+    inTransaction: (body: (scope: unknown) => unknown) =>
+      body({ db: dbOf(collection), session: undefined }),
+  }) as never;
 const NOW = new Date("2026-01-05T09:00:00.000Z");
 
-/** A collection that records every `updateOne` as `[filter, update, options]`. */
+/** A collection that records every `updateOne` as `[filter, update, options]`; no tree is erased. */
 function updating() {
   const calls: unknown[][] = [];
   const collection = {
@@ -18,6 +24,7 @@ function updating() {
       calls.push(args);
       return Promise.resolve({ matchedCount: 1, upsertedCount: 0 });
     },
+    findOne: () => Promise.resolve(null),
   };
   return { collection, calls };
 }
@@ -37,7 +44,8 @@ describe("the child queue's save and its isolated-worker list", () => {
   const saveOf = async (extra: object) => {
     const { collection, calls } = updating();
     await queue(collection).saveIfAbsent({ ...child, ...extra } as never);
-    return calls[0]?.[1] as { $set: Record<string, unknown>; $unset: Record<string, unknown> };
+    // the first update is the erased check's (the tree's fence), the last the child's
+    return calls.at(-1)?.[1] as { $set: Record<string, unknown>; $unset: Record<string, unknown> };
   };
 
   it("a child with no placement and no excluded instance clears a stale one of an earlier queueing", async () => {

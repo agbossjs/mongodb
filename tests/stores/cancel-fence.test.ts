@@ -1,9 +1,10 @@
 /**
- * agbossjs/agboss#909, #1117 on MongoDB: a tree's cancel mark is the field `cancelRequestedAt` of
- * the tree's own lease document — permanent, a seed document (token 0, released) when the cancel
- * comes before the first `acquire`. A fenced write **writes** the root's document before it reads
- * the mark, so a cancel either waits for the open fencing transaction (the write lands first) or
- * commits before it and is read — never the write landing after the cancel answered.
+ * agbossjs/agboss#909, #1117, #1336 on MongoDB: a tree's cancel mark is the field `cancelRequestedAt` of
+ * the tree's fence document (`agboss_tree_fences`; no lease operation writes it) — permanent; a cancel
+ * before the first `acquire` makes the fence document and no lease document, and the acquire is token 1.
+ * A fenced write **writes** the root's fence document before it reads the mark, so a cancel either waits
+ * for the open fencing transaction (the write lands first) or commits before it and is read — never the
+ * write landing after the cancel answered.
  */
 import {
   ExecutionError,
@@ -23,6 +24,7 @@ import {
   type MongoConnection,
 } from "../../src/index.js";
 import { treeIdOf } from "../../src/stores/keys.js";
+import { fencesOf } from "../../src/stores/tree-fence.js";
 import { HandClock } from "../contracts/lease-races.js";
 import { instanceConnection } from "../contracts/mongodb-store.js";
 import { TestApplicationContext } from "../support/application-context.js";
@@ -80,6 +82,10 @@ const documentOf = async (connection: MongoConnection, root: string): Promise<un
     .collection<{ _id: string }>(Collections.ExecutionLeases)
     .findOne({ _id: treeIdOf(TENANT, root) }, { projection: { _id: 0 } });
 
+/** The tree's fence document: where its marks are (no lease operation writes it). */
+const fenceOf = async (connection: MongoConnection, root: string): Promise<unknown> =>
+  fencesOf(connection.db).findOne({ _id: treeIdOf(TENANT, root) }, { projection: { _id: 0 } });
+
 /** Whether `promise` settled within `ms` of real time. */
 const settledWithin = (promise: Promise<unknown>, ms: number): Promise<boolean> =>
   Promise.race([
@@ -100,24 +106,19 @@ const rejection = (promise: Promise<unknown>): Promise<unknown> =>
     (error: unknown) => error,
   );
 
-describe("agbossjs/agboss#1117: the mark is a field of the tree's lease document", () => {
-  it("a cancel before the first acquire writes a seed document — token 0, released, no holder — and the first acquire is token 1, no takeover", async () => {
+describe("agbossjs/agboss#1117, #1336: the mark is a field of the tree's fence document", () => {
+  it("a cancel before the first acquire makes the fence document and no lease document, and the first acquire is token 1, no takeover", async () => {
     const { store } = clockOf();
     const one = await instance("instance-1", store);
 
     await one.leases.requestCancel(tree("seeded"));
 
-    expect(await documentOf(one.connection, "seeded")).toMatchObject({
+    expect(await fenceOf(one.connection, "seeded")).toMatchObject({
       tenantId: TENANT,
       rootExecutionId: "seeded",
-      holderInstanceId: "",
-      token: 0,
-      released: true,
-      yielded: false,
-      superseded: false,
-      finished: false,
       cancelRequestedAt: expect.any(Date) as Date,
     });
+    expect(await documentOf(one.connection, "seeded")).toBeNull();
     const first = await one.leases.acquire(TENANT, "seeded", LEASE);
     expect(first).toMatchObject({ token: 1, holderInstanceId: "instance-1" });
     expect(first?.takenOverFrom).toBeUndefined();
@@ -130,12 +131,15 @@ describe("agbossjs/agboss#1117: the mark is a field of the tree's lease document
     const before = await documentOf(one.connection, "held");
 
     await one.leases.requestCancel(tree("held"));
-    const marked = await documentOf(one.connection, "held");
+    const marked = await fenceOf(one.connection, "held");
     await clock.advance(seconds(5));
     await one.leases.requestCancel(tree("held"));
 
-    expect(marked).toEqual({ ...(before as object), cancelRequestedAt: expect.any(Date) as Date });
-    expect(await documentOf(one.connection, "held")).toEqual(marked);
+    expect(marked).toMatchObject({ cancelRequestedAt: expect.any(Date) as Date });
+    expect(await documentOf(one.connection, "held"), "the lease document is not touched").toEqual(
+      before,
+    );
+    expect(await fenceOf(one.connection, "held"), "a repeat keeps the first time").toEqual(marked);
     expect(await one.leases.renew(held, LEASE)).toBe(LEASE);
   });
 
@@ -145,7 +149,7 @@ describe("agbossjs/agboss#1117: the mark is a field of the tree's lease document
     const two = await instance("instance-2", store);
     const first = leased(await one.leases.acquire(TENANT, "moves", LEASE));
     await two.leases.requestCancel(tree("moves"));
-    const mark = (await documentOf(one.connection, "moves")) as { cancelRequestedAt: Date };
+    const mark = (await fenceOf(one.connection, "moves")) as { cancelRequestedAt: Date };
 
     await one.leases.release(first);
     const taken = leased(await two.leases.acquire(TENANT, "moves", LEASE));
@@ -154,9 +158,9 @@ describe("agbossjs/agboss#1117: the mark is a field of the tree's lease document
     await one.leases.retire(over);
 
     expect([taken.token, over.token]).toEqual([2, 3]);
-    expect(await documentOf(one.connection, "moves")).toMatchObject({
+    expect(await documentOf(one.connection, "moves")).toMatchObject({ finished: true });
+    expect(await fenceOf(one.connection, "moves")).toMatchObject({
       cancelRequestedAt: mark.cancelRequestedAt,
-      finished: true,
     });
   });
 
@@ -171,7 +175,7 @@ describe("agbossjs/agboss#1117: the mark is a field of the tree's lease document
     await one.effects.deleteExpired(new Date(clock.now().getTime() + hours(24)));
     await one.calls.deleteExpired(new Date(clock.now().getTime() + hours(24)));
 
-    expect(await documentOf(one.connection, "kept")).toMatchObject({
+    expect(await fenceOf(one.connection, "kept")).toMatchObject({
       cancelRequestedAt: expect.any(Date) as Date,
     });
   });
@@ -238,7 +242,7 @@ describe("agbossjs/agboss#909: the cancel and an open fencing transaction", () =
     return answeredInside;
   }
 
-  it("a child's write with no cancel seeds its root's document whole — token 0, released, no holder, expired at the epoch — and the root's first acquire is token 1, no takeover", async () => {
+  it("a child's write with no cancel seeds its root's fence document, never a lease document — and the root's first acquire is token 1, no takeover", async () => {
     const { store } = clockOf();
     const one = await instance("instance-1", store);
     const child = leased(await one.leases.acquire(TENANT, "child-s1", LEASE));
@@ -246,18 +250,12 @@ describe("agbossjs/agboss#909: the cancel and an open fencing transaction", () =
     const written = await one.effects.runOnce(keyOf(child, "charge", "root-s"), () => ({ r: 1 }));
 
     expect(written.status).toBe(IdempotencyRunStatus.Ran);
-    expect(await documentOf(one.connection, "root-s")).toEqual({
+    expect(await fenceOf(one.connection, "root-s")).toEqual({
       tenantId: TENANT,
       rootExecutionId: "root-s",
-      holderInstanceId: "",
-      token: 0,
-      expiresAt: new Date(0),
-      released: true,
-      yielded: false,
-      superseded: false,
-      finished: false,
       fenceChecks: 1,
     });
+    expect(await documentOf(one.connection, "root-s")).toBeNull();
     const first = await one.leases.acquire(TENANT, "root-s", LEASE);
     expect(first).toMatchObject({ token: 1, holderInstanceId: "instance-1" });
     expect(first?.takenOverFrom).toBeUndefined();
@@ -272,11 +270,10 @@ describe("agbossjs/agboss#909: the cancel and an open fencing transaction", () =
     const answeredInside = await childInsideAndCancel(one.effects, two.leases, child);
 
     expect(answeredInside).toBe(false);
-    expect(await documentOf(one.connection, "root-r")).toMatchObject({
-      token: 0,
-      released: true,
+    expect(await fenceOf(one.connection, "root-r")).toMatchObject({
       cancelRequestedAt: expect.any(Date) as Date,
     });
+    expect(await documentOf(one.connection, "root-r")).toBeNull();
     const later = await rejection(
       one.effects.runOnce(keyOf(child, "later", "root-r"), () => ({ r: 2 })),
     );
@@ -410,10 +407,10 @@ describe("agbossjs/agboss#1117: a first acquire racing a cancel's seed", () => {
     for (const { root, lease } of taken) {
       expect(lease, root).toMatchObject({ token: 1 });
       expect(lease?.takenOverFrom, root).toBeUndefined();
-      expect(await documentOf(one.connection, root), root).toMatchObject({
+      expect(await fenceOf(one.connection, root), root).toMatchObject({
         cancelRequestedAt: expect.any(Date) as Date,
-        token: 1,
       });
+      expect(await documentOf(one.connection, root), root).toMatchObject({ token: 1 });
     }
   });
 });

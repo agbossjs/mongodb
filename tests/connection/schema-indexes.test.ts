@@ -32,10 +32,45 @@ const EXPIRY: Expected = {
 };
 
 const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
+  [Collections.TreeFences]: [
+    { name: "by_owner", key: up("tenantId", "ownerId", "rootExecutionId") },
+    { name: "by_thread", key: up("tenantId", "threadId", "rootExecutionId") },
+    { name: "by_root", key: up("tenantId", "rootExecutionId") },
+    {
+      name: "held",
+      key: up("tenantId", "rootExecutionId"),
+      partial: { holdReason: { $type: "string" } },
+    },
+  ],
+  [Collections.ThreadOwners]: [{ name: "by_owner", key: up("tenantId", "owner", "threadId") }],
+  [Collections.ExecutionIds]: [{ name: "by_root", key: up("tenantId", "rootExecutionId") }],
+  [Collections.Snapshots]: [{ name: "by_application", key: up("application", "snapshotHash") }],
+  [Collections.ErasureJobs]: [
+    {
+      name: "one_unfinished",
+      key: up("selectorKey"),
+      unique: true,
+      partial: { status: { $in: ["blocked", "erasing"] } },
+    },
+    {
+      name: "by_created",
+      key: up("createdAt", "_id"),
+      partial: { status: { $in: ["blocked", "erasing"] } },
+    },
+  ],
+  [Collections.ErasureBlocks]: [
+    { name: "by_keys", key: up("tenantId", "kind", "ownerId", "threadId") },
+  ],
+  [Collections.ActorRewrites]: [{ name: "by_tenant", key: up("tenantId", "lookupHash") }],
   [Collections.FencedEffectMarks]: [EXPIRY],
   [Collections.FencedKeyLocks]: [EXPIRY],
   [Collections.CostEntries]: [{ name: "by_made_at", key: up("madeAt") }],
-  [Collections.FencedEffectResults]: [EXPIRY],
+  [Collections.FencedEffectResults]: [
+    EXPIRY,
+    { name: "by_owner", key: up("tenantId", "ownerId") },
+    { name: "by_thread", key: up("tenantId", "threadId") },
+    { name: "by_root", key: up("tenantId", "rootExecutionId") },
+  ],
   [Collections.OutboundCalls]: [
     { name: "by_tree", key: up("tenantId", "rootExecutionId", "seq") },
     { name: "by_status", key: up("tenantId", "status", "seq") },
@@ -63,6 +98,8 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
       key: up("workflow", "lastActiveAt", "tenantId", "threadId"),
       partial: { isSwept: false },
     },
+    { name: "by_owner", key: up("tenantId", "owner") },
+    { name: "by_thread", key: up("tenantId", "threadId") },
   ],
   [Collections.Builds]: [
     { name: "by_sequence", key: up("application", "buildSequence"), unique: true },
@@ -74,6 +111,7 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
       key: up("application", "status", "latestSnapshotHash", "latestBuildSequence"),
     },
     { name: "by_application_root", key: up("application", "tenantId", "rootExecutionId") },
+    { name: "by_root", key: up("tenantId", "rootExecutionId") },
   ],
   [Collections.PausedExecutions]: [
     { name: "by_thread", key: up("tenantId", "threadId") },
@@ -183,6 +221,9 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
       ],
     },
     { name: "by_endpoint", key: up("endpoint", "state", "statusAt") },
+    { name: "by_tenant_owner", key: up("tenantId", "ownerId") },
+    { name: "by_context", key: up("tenantId", "contextId") },
+    { name: "by_task_id", key: up("tenantId", "taskId") },
   ],
   [Collections.A2AMessages]: [
     { name: "by_task", key: up("tenantId", "taskId") },
@@ -191,6 +232,8 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
   [Collections.A2ADirectMessages]: [
     { name: "by_in_flight", key: up("state", "expiresAt") },
     { name: "by_endpoint", key: up("endpoint", "state", "completedAt") },
+    { name: "by_tenant_owner", key: up("tenantId", "ownerId") },
+    { name: "by_context", key: up("tenantId", "contextId") },
   ],
   [Collections.Checkpoints]: [
     {

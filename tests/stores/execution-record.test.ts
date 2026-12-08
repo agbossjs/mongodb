@@ -2,6 +2,7 @@ import { usd } from "@agboss/core/units";
 import { pauseAnswerRecordOfValue, PauseRespondent, StoreError } from "@agboss/core/stores";
 import {
   ComponentKind,
+  ExecutionError,
   ExecutionRecordStatus,
   RandomIdGenerator,
   PauseResolution,
@@ -29,8 +30,14 @@ const { Answered, Running, Paused, Failed } = ExecutionRecordStatus;
 
 type Records = ReturnType<typeof recordsOn>;
 
-/** `threadId` created by every store at once (released together), each as its own owner; their answers. */
-async function createdTogether(stores: readonly Records[], threadId: string): Promise<string[]> {
+/**
+ * `threadId` created by every store at once (released together), each as its own owner; how each ended. A thread has one
+ * owner (#1471): the first owner on record creates it, another's claim of the id is refused.
+ */
+async function createdTogether(
+  stores: readonly Records[],
+  threadId: string,
+): Promise<PromiseSettledResult<string>[]> {
   let release: () => void = () => undefined;
   const go = new Promise<void>((resolve) => {
     release = resolve;
@@ -45,7 +52,17 @@ async function createdTogether(stores: readonly Records[], threadId: string): Pr
     });
   });
   release();
-  return Promise.all(running);
+  return Promise.allSettled(running);
+}
+
+/** The index of the one store that created `threadId`; every other was refused as another owner's claim (#1471). */
+function soleCreatorOf(made: readonly PromiseSettledResult<string>[], threadId: string): number {
+  const created = made.flatMap((one, index) => (one.status === "fulfilled" ? [index] : []));
+  expect(created, "one owner creates the thread").toHaveLength(1);
+  for (const one of made)
+    if (one.status === "fulfilled") expect(one.value).toBe(threadId);
+    else expect(one.reason).toBeInstanceOf(ExecutionError.ThreadOwnerMismatch);
+  return created[0] ?? -1;
 }
 
 /**
@@ -142,8 +159,17 @@ describe("MongoExecutionRecordRepository", () => {
       workflow: "desk-workflow",
       tenantId: "default",
       threadId: "my-thread",
-      ownerId: "eve",
+      ownerId: "dana",
     });
+    // another owner's claim of the thread is refused, never a second owner (#1471)
+    await expect(
+      records.createThread({
+        workflow: "desk-workflow",
+        tenantId: "default",
+        threadId: "my-thread",
+        ownerId: "eve",
+      }),
+    ).rejects.toBeInstanceOf(ExecutionError.ThreadOwnerMismatch);
 
     expect(made).toMatch(/^thread-\d+$/);
     expect([own, again]).toEqual(["my-thread", "my-thread"]);
@@ -231,9 +257,7 @@ describe("MongoExecutionRecordRepository", () => {
       for (let round = 0; round < 8; round += 1) {
         const threadId = `shared-${String(round)}`;
 
-        const made = await createdTogether(stores, threadId);
-
-        expect(made).toEqual(stores.map(() => threadId));
+        const winner = soleCreatorOf(await createdTogether(stores, threadId), threadId);
         const writes = await writesOfThread(
           changes,
           stores[0],
@@ -243,7 +267,7 @@ describe("MongoExecutionRecordRepository", () => {
         expect(writes.map((write) => write.operation)).toEqual(["insert"]);
         const kept = await stores[0]?.threadOwner("desk-workflow", "default", threadId);
         expect(kept?.owner).toBe(writes[0]?.owner);
-        expect(kept?.owner).toMatch(/^owner-[0-3]$/);
+        expect(kept?.owner).toBe(`owner-${String(winner)}`);
         for (const store of stores)
           expect((await store.threadOwner("desk-workflow", "default", threadId))?.owner).toBe(
             kept?.owner,

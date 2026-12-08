@@ -68,7 +68,9 @@ describe("agbossjs/agboss#860: a MongoDB direct message read back fails closed",
       { $set: { reply: JSON.stringify({ ...REPLY, grown: 1 }) } },
     );
 
-    await expect(store.findByKey(keyOf("m-2"))).rejects.toThrow(/grown/);
+    await expect(store.findByKey(keyOf("m-2"))).rejects.toThrow(
+      /a2a direct message reply is not readable \(messageId m-2\)/,
+    );
   });
 });
 

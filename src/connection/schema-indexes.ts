@@ -54,16 +54,24 @@ export const INDEXES_0_1_2: Readonly<
   ],
   // #1458: the held trees, listed in the order of their keys
   [Collections.TreeFences]: () => [
-    // #1471: the trees of an owner or a thread, by root execution id
-    index("by_owner", ascending("tenantId", "ownerId", "rootExecutionId"), false, {
-      ownerId: { $type: "string" },
-    }),
-    index("by_thread", ascending("tenantId", "threadId", "rootExecutionId"), false, {
-      threadId: { $type: "string" },
-    }),
+    // #1471: the trees of an owner, of a thread and of a root, which an erasure selects by (an `$or` of the three: each branch
+    // an index of its own; no partial filter, for a branch asks for `ownerId` among `[ann, null, ""]`)
+    index("by_owner", ascending("tenantId", "ownerId", "rootExecutionId")),
+    index("by_thread", ascending("tenantId", "threadId", "rootExecutionId")),
+    index("by_root", ascending("tenantId", "rootExecutionId")),
     index("held", ascending("tenantId", "rootExecutionId"), false, {
       holdReason: { $type: "string" },
     }),
+  ],
+  // #1471: the threads an owner holds (`distinct("threadId", { tenantId, owner })` of an owner's erasure): an index scan
+  // of the owner's documents, never a scan of the collection (agbossjs/mongodb#55 AC2); no partial filter: a planner does not
+  // read `owner: "ann"` as `$type: "string"`, so a partial index would be passed over
+  [Collections.ThreadOwners]: () => [index("by_owner", ascending("tenantId", "owner", "threadId"))],
+  // #1471: the ids of the trees an erasure reaches (`distinct("_id" | "rootExecutionId", { tenantId, rootExecutionId })`)
+  [Collections.ExecutionIds]: () => [index("by_root", ascending("tenantId", "rootExecutionId"))],
+  // #1465: the sweep of the snapshots no instance, resting execution or queued child names deletes by the application
+  [Collections.Snapshots]: () => [
+    index("by_application", ascending("application", "snapshotHash")),
   ],
   // #1471: one unfinished job per selector; the blocks looked up by a start's keys
   [Collections.ErasureJobs]: () => [
@@ -90,5 +98,7 @@ export const INDEXES_0_1_2: Readonly<
       ascending("application", "status", "latestSnapshotHash", "latestBuildSequence"),
     ),
     index("by_application_root", ascending("application", "tenantId", "rootExecutionId")),
+    // #1471: an erasure deletes the stamps of the roots it reaches
+    index("by_root", ascending("tenantId", "rootExecutionId")),
   ],
 };

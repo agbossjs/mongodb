@@ -22,8 +22,13 @@ const THREAD = { tenantId: "default", threadId: "t-1" };
 /** A fake database whose transitions collection holds `last` as the thread's last change. */
 function recording(last: object | null = null) {
   const log: unknown[][] = [];
+  // the actor guard (#1471) writes the marker of the actor a change names and finds no anonymisation: no entry of the log
+  const guard = (name: string): boolean =>
+    name === Collections.ActorMarkers || name === Collections.ActorRewrites;
   const collection = (name: string) => ({
+    updateOne: () => Promise.resolve({}),
     findOne: (...args: unknown[]) => {
+      if (guard(name)) return Promise.resolve(null);
       log.push([name, "findOne", ...args]);
       return Promise.resolve(last);
     },
@@ -81,6 +86,8 @@ describe("appendStatus", () => {
         trigger: StatusTrigger.Pause,
         reason: "why",
         actor: "a",
+        // the actor the change names, what an anonymisation finds it by (#1471)
+        actorIds: ["a"],
         leaseToken: 3,
         at: NOW,
       },

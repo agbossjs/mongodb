@@ -41,13 +41,21 @@ function textOf(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** Every document of every collection of the database (but the schema version's), as raw rows. */
+/**
+ * What the world leaves out: the schema version's, and the cost ledger's — its store is no part of the contract's set, and the
+ * ledger's mark document is made by the schema setup itself, not by a write the plan makes.
+ */
+const OUTSIDE_THE_SET: ReadonlySet<string> = new Set([
+  ...[CONTRACT_ROWS, Collections.SchemaVersion],
+  ...[Collections.CostEntries, Collections.CostCounters, Collections.CostMaxSpend],
+]);
+
+/** Every document of every collection of the world's stores, as raw rows. */
 async function rawRowsOf(connection: MongoConnection): Promise<readonly RawRow[]> {
   const collections = await connection.db.listCollections({}, { nameOnly: true }).toArray();
   const rows: RawRow[] = [];
   for (const { name } of collections) {
-    if (name.startsWith("system.") || name === CONTRACT_ROWS || name === Collections.SchemaVersion)
-      continue;
+    if (name.startsWith("system.") || OUTSIDE_THE_SET.has(name)) continue;
     for (const document of await connection.db.collection(name).find().toArray())
       rows.push({
         collection: name,
@@ -93,6 +101,13 @@ async function worldOf(database: TestDatabase, seam: StoreInstanceContext): Prom
 /** The erasure target of the file's database. */
 export const mongoErasureTarget = (database: TestDatabase): ErasureContractTarget => ({
   name: "MongoDB",
+  // the core set names SQLite's collections; the pause notices of MongoDB live in agboss_pause_notices
+  unplantable: new Map([
+    [
+      "agboss_pause_notices.problem",
+      "the fixed code of the last failure (never a message): set by a failed delivery of a notice, no text a person wrote can be in it",
+    ],
+  ]),
   reset: () => emptyAll(database.url(), [CONTRACT_ROWS]),
   world: (seam) => worldOf(database, seam),
 });
