@@ -152,6 +152,34 @@ describe("history feedback and anomaly marks across saves and compactions", () =
     expect(await history.compactPayloadsBefore(LATER)).toBe(0);
   });
 
+  it("compaction with a limit strips at most that many, nothing at 0 or below, the rest on the next look", async () => {
+    const history = historyOn();
+    // ended in 2025: no other test's document is before this cutoff
+    const cutoff = new Date("2025-04-01T00:00:00.000Z");
+    const ids = ["limit-1", "limit-2", "limit-3"];
+    for (const [index, id] of ids.entries())
+      await history.save({
+        ...recordOf(id, ExecutionHistoryStatus.Finished, "limited"),
+        startedAt: `2025-03-01T09:00:0${String(index)}.000Z`,
+        endedAt: `2025-03-01T09:00:0${String(index + 1)}.000Z`,
+      });
+    const compactedOf = async (): Promise<number> => {
+      const found = await Promise.all(
+        ids.map((id) => history.findByTenantIdAndExecutionId("limited", id)),
+      );
+      return found.filter((one) => one?.payloadCompacted === true).length;
+    };
+
+    expect(await history.compactPayloadsBefore(cutoff, 0)).toBe(0);
+    expect(await history.compactPayloadsBefore(cutoff, -2)).toBe(0);
+    expect(await compactedOf()).toBe(0);
+    expect(await history.compactPayloadsBefore(cutoff, 2)).toBe(2);
+    expect(await compactedOf()).toBe(2);
+    expect(await history.compactPayloadsBefore(cutoff, 2)).toBe(1);
+    expect(await compactedOf()).toBe(3);
+    expect(await history.compactPayloadsBefore(cutoff, 2)).toBe(0);
+  });
+
   it("feedback given after a compaction is added to the compacted record, never lost", async () => {
     const history = historyOn();
     await history.save(recordOf("after-compaction"));

@@ -19,6 +19,8 @@ const NON_SHARDED_SRC: Readonly<Record<string, string>> = {
   "src/index.ts": "the exports: no logic",
   "src/errors.ts":
     "the named errors: constructors that build a code and a message from one options object; tests/errors walks every export",
+  "src/schema-errors.ts":
+    "the named error of a database made by another release: one constructor that builds a code and a message from one options object; tests/errors walks every export",
   "src/redaction.ts":
     "the mask of a password in a printed text: byte for byte the twin of agbossjs/postgres's, with its 500 seeded draws; a run of it as a shard found 12 survivors, equivalent ones among them (a regex's split on one space or a run, bounds no input reaches), whose rewrite must be made in both packages: agbossjs/mongodb#105",
   "src/driver.ts":

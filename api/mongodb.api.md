@@ -561,7 +561,7 @@ export class MongoExecutionHistoryRepository extends ExecutionHistoryRepository 
     appendFeedback(tenantId: string, executionId: string, entry: ExecutionFeedbackEntry): Promise<boolean>;
     readonly bindActorKeyring: (keyring: ActorKeyring | undefined) => void;
     // (undocumented)
-    compactPayloadsBefore(cutoff: Date): Promise<number>;
+    compactPayloadsBefore(cutoff: Date, limit?: number): Promise<number>;
     static readonly dataMap: DataMap;
     deleteExpired(cutoff: Date): Promise<number>;
     // (undocumented)
@@ -971,6 +971,7 @@ export class MongoSchemaIncompatibleError extends AGBossError {
 export type MongoSchemaIncompatibleErrorOptions = Readonly<{
     found: string;
     expected: string;
+    cause?: unknown;
 }>;
 
 // @public
@@ -1177,9 +1178,6 @@ export { SchemaSetup }
 // src/errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/errors.ts - (ae-undocumented) Missing documentation for "name".
-// src/errors.ts - (ae-undocumented) Missing documentation for "code".
-// src/errors.ts - (ae-undocumented) Missing documentation for "code".
-// src/errors.ts - (ae-undocumented) Missing documentation for "name".
 // src/errors.ts - (ae-undocumented) Missing documentation for "cause".
 // src/errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/errors.ts - (ae-undocumented) Missing documentation for "code".
@@ -1188,6 +1186,9 @@ export { SchemaSetup }
 // src/errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/errors.ts - (ae-undocumented) Missing documentation for "name".
+// src/schema-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/schema-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/schema-errors.ts - (ae-undocumented) Missing documentation for "name".
 // src/stores/lease-documents.ts - (ae-undocumented) Missing documentation for "_id".
 // src/stores/lease-documents.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/stores/lease-documents.ts - (ae-undocumented) Missing documentation for "rootExecutionId".

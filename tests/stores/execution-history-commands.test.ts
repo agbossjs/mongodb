@@ -81,10 +81,11 @@ describe("the history store's commands", () => {
       feedback: [{ recordedAt: START, score: 1, kind: "k", tags: [] }],
       anomalies: [{ code: "slow", markedAt: START }],
     });
-    // the erased check (the tree's fence written, then read) and the write are one transaction
-    expect(log).toHaveLength(2);
+    // the erased check (the tree's fence written, then read) and the write are one transaction,
+    // and the write guard's updates, one per actor the record names (agbossjs/agboss#1471)
+    expect(log).toHaveLength(5);
     expect(log[0]?.[0]).toBe("updateOne");
-    const [name, filter, pipeline, options] = log[1] as [string, object, object[], object];
+    const [name, filter, pipeline, options] = log[4] as [string, object, object[], object];
     expect(name).toBe("updateOne");
     expect(filter).toEqual({ _id: ID });
     expect(options).toEqual({ upsert: true, session: { id: "session" } });
@@ -263,6 +264,21 @@ describe("the history store's commands", () => {
       feedbackCount: 0,
       anomalyCount: 0,
     });
+  });
+
+  it("a compaction with a limit asks for at most that many, and for none at 0 or below", async () => {
+    const cutoff = new Date("2026-02-01T00:00:00.000Z");
+    const bounded = recording();
+    await bounded.history.compactPayloadsBefore(cutoff, 5);
+    expect(bounded.log.filter(([name]) => name === "limit")).toEqual([["limit", 5]]);
+    for (const limit of [0, -2]) {
+      const none = recording();
+      expect(await none.history.compactPayloadsBefore(cutoff, limit)).toBe(0);
+      expect(none.log).toEqual([]);
+    }
+    const unbounded = recording();
+    await unbounded.history.compactPayloadsBefore(cutoff);
+    expect(unbounded.log.filter(([name]) => name === "limit")).toEqual([["limit", 200]]);
   });
 
   it("a compaction that lost the race to a write counts nothing", async () => {

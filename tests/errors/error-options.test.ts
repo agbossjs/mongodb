@@ -12,6 +12,7 @@ const FIXTURES: Readonly<Record<string, object>> = {
   MongoDeploymentError: {},
   MongoDriverInternalsError: { driverVersion: "7.9.0", missing: "client.topology (an object)" },
   MongoDurabilityError: { problems: ["w: 1 is not majority"] },
+  MongoSchemaIncompatibleError: { found: "baseline_0_1_1", expected: "baseline_0_1_2" },
   MongoLiveLeasesError: { count: 7, holders: ["pod-a", "pod-b"] },
   MongoLedgerMarkMissingError: { malformed: true, recreatedAt: new Date(0) },
   MongoSchemaMissingError: { applied: 1, expected: 4, collections: ["agboss_threads"] },

@@ -36,6 +36,15 @@ export type { HistoryDocument } from "./history/history-documents.js";
 /** How many documents one compaction read takes: a bound on the memory and on the time between a read and its write. */
 const COMPACTION_BATCH = 200;
 
+/** The documents a compaction may strip: ended before the cutoff, with no feedback and no mark. */
+const compactableBefore = (cutoff: Date): Filter<HistoryDocument> => ({
+  endedAt: { $lt: cutoff },
+  status: { $in: [...endedStatuses()] },
+  payloadCompacted: false,
+  feedbackCount: 0,
+  anomalyCount: 0,
+});
+
 /**
  * `ExecutionHistoryRepository` on MongoDB (agbossjs/agboss#483, #527, #1030, #865): one document per
  * kept root execution, `_id` its tenant and execution, its record as JSON text beside the fields it is
@@ -123,29 +132,20 @@ export class MongoExecutionHistoryRepository extends ExecutionHistoryRepository 
     return (await this.#history.countDocuments({ _id }, { limit: 1 })) > 0;
   }
 
-  async compactPayloadsBefore(cutoff: Date): Promise<number> {
+  async compactPayloadsBefore(cutoff: Date, limit?: number): Promise<number> {
+    const bound = limit === undefined ? Number.POSITIVE_INFINITY : Math.floor(limit);
     let compacted = 0;
     let after: Filter<HistoryDocument> | undefined;
-    for (;;) {
+    while (compacted < bound) {
+      const size = Math.min(COMPACTION_BATCH, bound - compacted);
       const batch = await this.#history
-        .find({
-          $and: [
-            {
-              endedAt: { $lt: cutoff },
-              status: { $in: [...endedStatuses()] },
-              payloadCompacted: false,
-              feedbackCount: 0,
-              anomalyCount: 0,
-            },
-            ...(after === undefined ? [] : [after]),
-          ],
-        })
+        .find({ $and: [compactableBefore(cutoff), ...(after === undefined ? [] : [after])] })
         .sort({ endedAt: 1, _id: 1 })
-        .limit(COMPACTION_BATCH)
+        .limit(size)
         .toArray();
       for (const document of batch) compacted += await this.#compacted(document);
       const last = batch.at(-1);
-      if (last === undefined || batch.length < COMPACTION_BATCH) return compacted;
+      if (last === undefined || batch.length < size) break;
       after = {
         $or: [
           { endedAt: { $gt: last.endedAt } },
@@ -153,6 +153,7 @@ export class MongoExecutionHistoryRepository extends ExecutionHistoryRepository 
         ],
       };
     }
+    return compacted;
   }
 
   async deleteRunning(tenantId: string, executionId: string): Promise<boolean> {

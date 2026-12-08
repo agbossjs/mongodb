@@ -32,7 +32,6 @@ export {
   MongoDurabilityError,
   MongoLedgerMarkMissingError,
   MongoLiveLeasesError,
-  MongoSchemaIncompatibleError,
   MongoSchemaMissingError,
   MongoSchemaTooNewError,
   MongoSettingsError,
@@ -44,9 +43,12 @@ export {
   type MongoLiveLeasesErrorOptions,
   type MongoSettingsErrorOptions,
   type MongoSchemaMissingErrorOptions,
-  type MongoSchemaIncompatibleErrorOptions,
   type MongoSchemaTooNewErrorOptions,
 } from "./errors.js";
+export {
+  MongoSchemaIncompatibleError,
+  type MongoSchemaIncompatibleErrorOptions,
+} from "./schema-errors.js";
 export { MONGODB_DURABLE_STORES, MONGODB_STORES } from "./stores/bundles.js";
 export { MongoExecutionLeaseRepository } from "./stores/mongo-execution-lease.repository.js";
 export { MongoErasureLeases } from "./stores/mongo-erasure-leases.repository.js";

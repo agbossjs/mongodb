@@ -1,10 +1,7 @@
 import type { Db } from "mongodb";
 import { z } from "zod";
-import {
-  MongoSchemaIncompatibleError,
-  MongoSchemaMissingError,
-  MongoSchemaTooNewError,
-} from "../errors.js";
+import { MongoSchemaMissingError, MongoSchemaTooNewError } from "../errors.js";
+import { MongoSchemaIncompatibleError } from "../schema-errors.js";
 import { Collections } from "./collections.js";
 import {
   DEFAULT_LEASE_WAIT,
