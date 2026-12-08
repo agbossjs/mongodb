@@ -121,17 +121,18 @@ export const historyRecordOf = (row: unknown): ExecutionHistoryRecord => {
   const parsed = parsedOrUnreadable("execution history record", record, ids);
   const marks = (what: string, texts: readonly string[] | undefined): unknown[] =>
     (texts ?? []).map((text) => parsedOrUnreadable(what, text, ids));
-  return executionHistoryRecordOfJson(
+  const read = executionHistoryRecordOfJson(
     typeof parsed === "object" && parsed !== null
       ? {
           ...parsed,
-          // the keyset's position never moves: the first start stays whatever a later save of the record says
-          ...(startedAt instanceof Date ? { startedAt: startedAt.toISOString() } : {}),
           feedback: marks("execution history feedback", feedback),
           anomalies: marks("execution history anomaly", anomalies),
         }
       : parsed,
   );
+  // the keyset's position never moves: the first start stays whatever a later save of the record says (the record's own text
+  // is read whole first, a damaged one is refused)
+  return startedAt instanceof Date ? { ...read, startedAt: startedAt.toISOString() } : read;
 };
 
 /**
