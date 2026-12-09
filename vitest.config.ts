@@ -11,6 +11,8 @@ export default defineConfig({
     // every test file needs AGBOSS_MONGODB_TEST_URL and AGBOSS_MONGODB_STANDALONE_TEST_URL: it
     // fails without them, never skips (see the setup)
     globalSetup: ["./tests/support/global-setup.ts"],
+    // every test file's own TMPDIR, removed with it (tests/support/private-tmpdir.ts)
+    setupFiles: ["./tests/support/private-tmpdir.ts"],
     // at most two workers: the suite runs next to other work on a developer's machine
     maxWorkers: 2,
     minWorkers: 1,

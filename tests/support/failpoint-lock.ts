@@ -14,7 +14,8 @@ import { acquireLock, releaseLock, WAIT_MS } from "./dir-lock.js";
  */
 const lockPath = (): string =>
   join(
-    tmpdir(),
+    // the workers share it: the real temp folder, not the private one of each file (private-tmpdir.ts)
+    process.env.AGBOSS_SHARED_TMPDIR ?? tmpdir(),
     `agboss-mongodb-failpoint-${createHash("sha256")
       .update(process.env.AGBOSS_MONGODB_TEST_URL ?? "")
       .digest("hex")
