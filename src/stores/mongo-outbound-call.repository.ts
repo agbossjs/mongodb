@@ -17,6 +17,7 @@ import {
 import { OutboundCallStatus } from "@agboss/core";
 import type { Collection, Filter } from "mongodb";
 import { z } from "zod";
+import { selfOf } from "../connection/watch-client.js";
 import { Collections } from "../connection/collections.js";
 import { MongoConnection } from "../connection/mongodb-connection.js";
 import type { MongoTransaction } from "../connection/transaction.js";
@@ -72,11 +73,19 @@ export class MongoOutboundCallRepository extends OutboundCallRepository {
   /** One transactional backend with the other MongoDB stores (agbossjs/agboss#526). */
   static override readonly store: StoreDescriptor = { backend: "mongodb" };
 
+  /**
+   * The connection itself, never the effect guard's proxy of it (#1459): this store is called from a step's body (it is the
+   * `runOnce`'s own, fenced) and the guard refuses a call of the connection made there, where the store's own `inTransaction`
+   * is made before the effect's callback begins.
+   */
+  private readonly connection: MongoConnection;
+
   constructor(
-    private readonly connection: MongoConnection,
+    connection: MongoConnection,
     private readonly clock: StoreClock,
   ) {
     super();
+    this.connection = selfOf(connection);
   }
 
   get #calls(): Collection<OutboundCallDocument> {

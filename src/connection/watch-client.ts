@@ -7,8 +7,19 @@ import type { MongoConnectionSettings } from "./settings.js";
 /** Each connection's settings, for `watchClientOf` — the package's own plumbing, not the class's surface. */
 const SETTINGS = new WeakMap<object, MongoConnectionSettings>();
 
+/**
+ * The connection itself, under any wrapper: the core hands a store the connection behind a guard proxy (the effect guard,
+ * #1459), and the map above is keyed by the object the constructor made. A data property, so a proxy's `get` returns it
+ * from the target.
+ */
+const SELF = Symbol("agboss.mongodb.connection");
+
+export const selfOf = <T extends object>(connection: T): T =>
+  (connection as { readonly [SELF]?: T })[SELF] ?? connection;
+
 /** Remembers the settings of `connection` (called by its constructor). */
 export function rememberSettings(connection: object, settings: MongoConnectionSettings): void {
+  Object.defineProperty(connection, SELF, { value: connection });
   SETTINGS.set(connection, settings);
 }
 
@@ -32,7 +43,7 @@ export function watchClientOf(
   // Stryker disable next-line ObjectLiteral: equivalent, an option that is absent is as false as `false`
   options: { readonly monitorCommands: boolean } = { monitorCommands: false },
 ): WatchClient {
-  const settings = SETTINGS.get(connection);
+  const settings = SETTINGS.get(selfOf(connection));
   if (settings === undefined) throw new Error("a MongoConnection made outside its constructor");
   const livenessSeconds = settings.watchLivenessSeconds ?? DEFAULT_WATCH_LIVENESS_SECONDS;
   const bound = seconds(livenessSeconds);
