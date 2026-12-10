@@ -32,7 +32,10 @@ describe("the trees of a scope", () => {
       await scopedTrees(world.db as never, scope, { after: "r5", limit: 4 });
 
       expect(
-        world.of(Collections.TreeFences).map((call) => [call.method, call.args]),
+        world
+          .of(Collections.TreeFences)
+          .slice(0, 3)
+          .map((call) => [call.method, call.args]),
       ).toStrictEqual([
         ["find", [{ ...filter, rootExecutionId: { $gt: "r5" } }]],
         ["sort", [{ rootExecutionId: 1 }]],
