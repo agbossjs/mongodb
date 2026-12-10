@@ -63,7 +63,7 @@ export const SHARDS = {
       "src/stores/outbound-calls/outbound-call-lookup.ts",
       "src/stores/outbound-call-pages.ts",
     ],
-    tests: [CONFORMANCE, "tests/stores/{fenced-effect*,outbound-call*}.test.ts"],
+    tests: [CONFORMANCE, "tests/stores/{fenced-effect*,outbound-call*,result-document*}.test.ts"],
     contracts: FENCING,
   },
   // the pause store: decisions, answers, notices and their claims (agbossjs/agboss#946), deadlines

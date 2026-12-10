@@ -36,7 +36,7 @@ const FAILURE = { name: "Declined", code: "card.declined", message: "the card wa
 
 beforeEach(() => emptyAll(database.url()));
 
-async function instance() {
+async function instance(extra: { ownerId?: string; threadId?: string } = {}) {
   const clock = new HandClock();
   const store = new StoreClock(StoreTimeSource.Test, clock);
   const connection = await instanceConnection(database, "instance-1");
@@ -54,6 +54,7 @@ async function instance() {
     token: lease.token,
     idempotencyKey: "call-root:charge-action:1",
     name: "charge",
+    ...extra,
   });
   const calls = new MongoOutboundCallRepository(connection, store);
   const saved = () =>
@@ -94,6 +95,27 @@ describe("agbossjs/agboss#81: an intent is saved", () => {
       attemptOwner: OWNER,
       expiresAt: null,
     });
+  });
+});
+
+describe("agbossjs/agboss#1471: a saved intent names who it is of", () => {
+  const fieldsOf = async (extra: { ownerId?: string; threadId?: string }) => {
+    const { connection, saved } = await instance(extra);
+    await saved();
+    return connection.db
+      .collection<{ _id: string } & Record<string, unknown>>(Collections.OutboundCalls)
+      .findOne({}, { projection: { _id: 0, ownerId: 1, threadId: 1 } });
+  };
+
+  it("the owner and the thread of its key, the fields an erasure selects it by", async () => {
+    expect(await fieldsOf({ ownerId: "owner-9", threadId: "thread-9" })).toStrictEqual({
+      ownerId: "owner-9",
+      threadId: "thread-9",
+    });
+  });
+
+  it("and no owner or thread field when the key has none", async () => {
+    expect(await fieldsOf({})).toStrictEqual({});
   });
 });
 

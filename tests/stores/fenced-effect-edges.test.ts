@@ -168,6 +168,19 @@ describe("the stored result", () => {
     expect(replayed).toMatchObject({ status: IdempotencyRunStatus.Replayed, token: 1 });
     expect(replayed).not.toHaveProperty("replayedFrom");
   });
+
+  it("a stored result that is not one is refused as an unreadable fenced effect result", () => {
+    const lease = {
+      tenantId: TENANT,
+      rootExecutionId: "r",
+      holderInstanceId: "h",
+      token: 1,
+    } as ExecutionLease;
+
+    expect(() => replayOf(keyOf(lease, "plain"), { token: "one" })).toThrowError(
+      /a stored fenced effect result is not readable/u,
+    );
+  });
 });
 
 describe("the retention sweep (agbossjs/agboss#1317: deleteExpired by each document's expiresAt)", () => {
