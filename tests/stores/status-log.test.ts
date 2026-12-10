@@ -99,12 +99,15 @@ describe("appendStatus", () => {
   it("writes no detail it was not given", async () => {
     const { db, log } = recording();
 
-    await appendStatus(db, SESSION, PAUSED, NOW);
+    const written = await appendStatus(db, SESSION, PAUSED, NOW);
 
     const document = log[1]?.[2] as object;
     expect(Object.keys(document)).not.toContain("reason");
     expect(Object.keys(document)).not.toContain("actor");
+    expect(Object.keys(document)).not.toContain("actorIds");
     expect(Object.keys(document)).not.toContain("leaseToken");
+    // nor does the change handed back name an actor, not even an undefined one
+    expect(Object.keys(written ?? {})).not.toContain("actor");
   });
 
   it("a repeat of the last status changes nothing: nothing is written", async () => {

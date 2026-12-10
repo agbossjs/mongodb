@@ -82,6 +82,20 @@ describe("the framework hold", () => {
     expect((await store.raiseFrameworkHold(tree("l"), REQUEST)).holdEpoch).toBe(2);
   });
 
+  it("a page of three names its last tree as the cursor, and a page of none names no cursor", async () => {
+    const { store } = await leases();
+    for (const root of ["a", "b", "c", "d"]) await store.raiseFrameworkHold(tree(root), REQUEST);
+    const page = await store.listFrameworkHolds({ limit: 3 });
+    expect(page.items.map((one) => one.rootExecutionId)).toEqual(["a", "b", "c"]);
+    const rest = await store.listFrameworkHolds({
+      limit: 3,
+      ...(page.next === undefined ? {} : { after: page.next }),
+    });
+    expect(rest.items.map((one) => one.rootExecutionId)).toEqual(["d"]);
+    expect(rest.next).toBeUndefined();
+    expect(await store.listFrameworkHolds({ limit: 0 })).toEqual({ items: [] });
+  });
+
   it("the listing is a keyset by tenant and root, filtered by reason and build", async () => {
     const { store } = await leases();
     for (const root of ["a", "b", "c"]) await store.raiseFrameworkHold(tree(root), REQUEST);

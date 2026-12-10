@@ -182,11 +182,13 @@ export async function appendStatus(
 ): Promise<ThreadStatusTransition | undefined> {
   const made = transitionOf(next, await lastOf(db, session, next), at);
   if (made === undefined) return undefined;
-  // an anonymised actor is never written back (#1471)
-  const actor =
-    made.actor === undefined
-      ? undefined
-      : await guardedActors({ db, session }, made.tenantId, ActorShape.Transition, made.actor);
+  // an anonymised actor is never written back (#1471); a change with no actor has nothing to guard
+  const actor = await guardedActors(
+    { db, session },
+    made.tenantId,
+    ActorShape.Transition,
+    made.actor,
+  );
   const written = actor === undefined ? made : { ...made, actor };
   await transitionsOf(db).insertOne(
     {
