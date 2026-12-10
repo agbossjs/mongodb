@@ -120,8 +120,8 @@ export class MongoOutboundCallRepository extends OutboundCallRepository {
       const document: OutboundCallDocument = {
         _id: callIdOf(key),
         ...{ seq, record, tenantId: key.tenantId, rootExecutionId: intent.rootExecutionId },
-        ...(key.ownerId === undefined ? {} : { ownerId: key.ownerId }),
-        ...(key.threadId === undefined ? {} : { threadId: key.threadId }),
+        // a key with no owner or thread writes no field: the client leaves out an undefined one (`ignoreUndefined`)
+        ...{ ownerId: key.ownerId, threadId: key.threadId },
         ...{ status: record.status, attempt: record.attempt, attemptOwner: record.attemptOwner },
         expiresAt: null,
       };
