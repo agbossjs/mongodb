@@ -167,6 +167,25 @@ describe("a parent and its children", () => {
     expect((await done).notSelected).toStrictEqual([]);
   });
 
+  it("a child that does not delete is reported in no count of what was erased when it is reached through its parent", async () => {
+    const { world, done } = erase({
+      collections: {
+        agboss_pauses: collection(ErasureAction.Delete, byTenant),
+        agboss_pause_notices: collection(ErasureAction.ClearField, {}),
+      },
+    });
+
+    const outcome = await done;
+
+    expect(outcome).toStrictEqual({
+      erased: { agboss_pauses: 0 },
+      tombstoned: {},
+      cleared: {},
+      notSelected: [],
+    });
+    expect(world.of("agboss_pause_notices")).toStrictEqual([]);
+  });
+
   it("a child whose parent the scope does not reach is reported with it", async () => {
     const { world, done } = erase({
       collections: {
