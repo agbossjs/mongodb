@@ -27,6 +27,9 @@ export interface MongoMigration {
   readonly name: string;
 }
 
+/** The name of the baseline this package ships: the version document of a database it made names it. */
+export const BASELINE = "baseline_0_1_2";
+
 /**
  * The package's migrations, in order. Version 1 is the 0.1.2 baseline (agbossjs/agboss#1453, decision
  * 24: a clean slate): every collection and index of the 0.1.2 schema, with no migration from the
@@ -35,10 +38,7 @@ export interface MongoMigration {
  * that changes the schema adds the next version, numbered when the train is cut; none is reserved
  * ahead.
  */
-export const MIGRATIONS: readonly MongoMigration[] = [{ version: 1, name: "baseline_0_1_2" }];
-
-/** The name of the baseline this package ships: the version document of a database it made names it. */
-export const BASELINE = MIGRATIONS[0]?.name ?? "";
+export const MIGRATIONS: readonly MongoMigration[] = [{ version: 1, name: BASELINE }];
 
 /** The baseline a database made before the version document named its baseline holds: 0.1.1's. */
 const LEGACY_BASELINE = "baseline_0_1_1";
