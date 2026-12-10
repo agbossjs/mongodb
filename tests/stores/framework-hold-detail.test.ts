@@ -3,13 +3,7 @@
  * pipeline of the tree's fence document, the history document only when this call changed the hold, the lift's start latched,
  * the held trees in pages — and what a mark reads of the root's lease and writes of a thread's status.
  */
-import {
-  HoldReason,
-  StatusTrigger,
-  ThreadStatus,
-  type NewStatusTransition,
-  type StoreClock,
-} from "@agboss/core";
+import { HoldReason, StatusTrigger, ThreadStatus, type NewStatusTransition } from "@agboss/core";
 import { heldCursorOf } from "@agboss/core/stores";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Collections } from "../../src/index.js";
@@ -38,7 +32,7 @@ beforeEach(() => {
 
 const TREE = { tenantId: "t", rootExecutionId: "r" };
 const ID = treeIdOf("t", "r");
-const CLOCK = { now: () => new Date(1234) } as unknown as StoreClock;
+const CLOCK = { now: () => new Date(1234) } as never;
 const TRANSITION: NewStatusTransition = {
   tenantId: "t",
   threadId: "th",

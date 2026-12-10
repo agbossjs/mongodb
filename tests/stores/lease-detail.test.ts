@@ -9,7 +9,6 @@ import {
   StoreClock,
   StoreTimeSource,
   ThreadStatus,
-  type ActorKeyring,
   type ExecutionLease,
   type NewStatusTransition,
 } from "@agboss/core";
@@ -143,7 +142,7 @@ describe("the actor of a status transition", () => {
         keyChecks: () => ["kc"],
         lookupHashesOf: (_tenant: string, id: string) => [`h:${id}`],
         orgPseudonymOf: () => "anon-org",
-      } as unknown as ActorKeyring,
+      } as never,
     );
 
     await appendStatus(world.db as never, SESSION as never, transition({ actor: "alice" }), at);

@@ -24,7 +24,9 @@ const ring = (extra: Partial<Record<string, unknown>> = {}): ActorKeyring =>
     orgPseudonymOf: (_tenant: string, org: string) => `anon-org:${org}`,
     ...extra,
   }) as never;
-const bound = (world: ReturnType<typeof recordingDb>, keyring: ActorKeyring | undefined) => { bindActorRing({ db: world.db } as never, keyring); };
+const bound = (world: ReturnType<typeof recordingDb>, keyring: ActorKeyring | undefined) => {
+  bindActorRing({ db: world.db } as never, keyring);
+};
 const rewritesFind = `${Collections.ActorRewrites}.find`;
 const rewritesFindOne = `${Collections.ActorRewrites}.findOne`;
 

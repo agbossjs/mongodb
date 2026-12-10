@@ -3,7 +3,7 @@
  * recorded first with the marker, then the documents the `actorIds` index names rewritten one by one in a transaction each until
  * none names the raw id, and the pseudonym's own pass when the organisation is asked for.
  */
-import type { ActorAnonymisation, ActorKeyring } from "@agboss/core";
+import type { ActorAnonymisation } from "@agboss/core";
 import { describe, expect, it } from "vitest";
 import { Collections } from "../../src/index.js";
 import {
@@ -158,7 +158,7 @@ describe("the anonymisation of an actor", () => {
 describe("a store's anonymisation and its key", () => {
   it("binds the key ring to the store's own database handle, and unbinds it", () => {
     const world = recordingDb();
-    const keyring = { keyChecks: () => [] } as unknown as ActorKeyring;
+    const keyring = { keyChecks: () => [] } as never;
 
     bindingActorKeyring(() => world.connection as never)(keyring);
     expect(actorRingOf(world.db as never)).toBe(keyring);
