@@ -10,7 +10,7 @@
  * Something that must be shared by the workers (a lock file) cannot live in a folder of one file's: it
  * uses `AGBOSS_SHARED_TMPDIR`, the real one, set here for it.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll } from "vitest";
@@ -19,7 +19,27 @@ const VARIABLES = ["TMPDIR", "TEMP", "TMP"] as const;
 const before = new Map(VARIABLES.map((name) => [name, process.env[name]]));
 const hadShared = process.env.AGBOSS_SHARED_TMPDIR !== undefined;
 process.env.AGBOSS_SHARED_TMPDIR ??= tmpdir();
-const root = mkdtempSync(join(tmpdir(), "vt-"));
+
+/**
+ * A worker killed before its `exit` handler ran (Stryker's kill of a mutant that ran out its time, a SIGKILL) leaves its
+ * folder: the name carries the worker's pid, and a later file sweeps the folders whose worker is no more.
+ */
+const OWN = /^vt-(\d+)-/u;
+const isAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // EPERM: it is there, another user's
+    return (error as { code?: string }).code === "EPERM";
+  }
+};
+for (const name of readdirSync(tmpdir())) {
+  const pid = Number(OWN.exec(name)?.[1]);
+  if (Number.isInteger(pid) && pid !== process.pid && !isAlive(pid))
+    rmSync(join(tmpdir(), name), { recursive: true, force: true });
+}
+const root = mkdtempSync(join(tmpdir(), `vt-${String(process.pid)}-`));
 for (const name of VARIABLES) process.env[name] = root;
 
 const remove = (): void => {
