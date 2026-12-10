@@ -635,4 +635,42 @@ describe("the resting executions and the sweep", () => {
     expect(swept[0].application).toBe("desk");
     expect(swept[1]).toStrictEqual({ session: SESSION });
   });
+
+  it("a stranded page of limit 0 holds none and names no next, whatever rests", async () => {
+    const world = fakeWorld({
+      [`${Collections.ExecutionBuilds}.aggregate`]: [
+        [
+          {
+            ...{ tenantId: "t", rootExecutionId: "r1", latestBuildId: "b-1" },
+            ...{ latestSnapshotHash: "h-1", latestBuildSequence: 1 },
+          },
+        ],
+      ],
+    });
+
+    const page = await world.store.strandedRoots({
+      ...{ application: "desk", liveSnapshotHashes: [], highestLiveSequence: 0, limit: 0 },
+    });
+
+    expect(page).toStrictEqual({ items: [] });
+  });
+
+  it("an execution's unattested reason is read back only when it has one", async () => {
+    const stored = (extra: Record<string, unknown>) => ({
+      ...{ application: "desk", startedBuildId: "b-0", startedSnapshotHash: "h-0" },
+      ...{ startedBuildSequence: 1, latestBuildId: "b-1", latestSnapshotHash: "h-1" },
+      ...{ latestBuildSequence: 2 },
+      ...extra,
+    });
+    const reasonOf = async (extra: Record<string, unknown>) => {
+      const world = fakeWorld({ [`${Collections.ExecutionBuilds}.findOne`]: [stored(extra)] });
+      return world.store.executionBuild("t", "r");
+    };
+
+    expect((await reasonOf({ unattestedReason: "no snapshot" }))?.unattestedReason).toBe(
+      "no snapshot",
+    );
+    for (const none of [{ unattestedReason: null }, {}])
+      expect("unattestedReason" in ((await reasonOf(none)) ?? {})).toBe(false);
+  });
 });
