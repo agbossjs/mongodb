@@ -1,6 +1,5 @@
 import {
   ActorGuard,
-  ActorKeyMismatchError,
   ActorKeyMissingError,
   actorIdsOf,
   type ActorShape,
@@ -22,12 +21,11 @@ import { parsedOrUnreadable } from "../unreadable.js";
  */
 
 /** The key ring each database handle's stores work under (bound when the application starts; read at each write). */
-const rings = new WeakMap<Db, ActorKeyring>();
+const rings = new WeakMap<Db, ActorKeyring | undefined>();
 
 /** Binds (or, with `undefined`, unbinds) the key the write guard of the stores on `connection` works under. */
 export function bindActorRing(connection: MongoConnection, ring: ActorKeyring | undefined): void {
-  if (ring === undefined) rings.delete(connection.db);
-  else rings.set(connection.db, ring);
+  rings.set(connection.db, ring);
 }
 
 /** The key ring bound for `db`'s stores. */
@@ -97,16 +95,15 @@ export async function guardedActors<TValue>(
     { tenantId, keyChecks: { $nin: [...ring.keyChecks()] } },
     { session, projection: { _id: 1 } },
   );
-  if (unreadable !== null) throw new ActorKeyMismatchError();
   const hashes = ids.flatMap((id) => ring.lookupHashesOf(tenantId, id));
-  if (hashes.length === 0) return value;
   const found = await rewrites
     .find({ tenantId, lookupHash: { $in: hashes } }, { session })
     .toArray();
   const byHash = new Map(found.map((one) => [one.lookupHash, one]));
   const book: RewriteBook = {
     hasAny: () => true,
-    hasUnreadable: () => false,
+    // a rewrite this instance cannot read fails the guard closed (`ActorKeyMismatchError`)
+    hasUnreadable: () => unreadable !== null,
     // the current key's hash first, then the previous one's
     rewriteOf: (_tenant, lookups) => {
       const row = lookups.map((hash) => byHash.get(hash)).find((one) => one !== undefined);

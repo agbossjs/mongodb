@@ -71,23 +71,22 @@ async function applied(
   map: DataMap,
   name: string,
   collection: DataMapCollection,
-  filter: Filter<Document> | undefined,
+  filter: Filter<Document>,
   outcome: Outcome,
 ): Promise<void> {
   const documents = connection.db.collection(name);
   if (collection.erasure === ErasureAction.Delete) {
     const children = childrenOf(map, name);
     // a parent never goes alone: its children go in the same transaction, or are left with no way to be found
-    if (filter !== undefined && children.size > 0) {
+    if (children.size > 0) {
       outcome.erased[name] ??= 0;
       await erasedWithChildren(connection, name, filter, children, outcome.erased);
       return;
     }
-    const own = filter === undefined ? 0 : (await documents.deleteMany(filter)).deletedCount;
+    const own = (await documents.deleteMany(filter)).deletedCount;
     outcome.erased[name] = (outcome.erased[name] ?? 0) + own;
     return;
   }
-  if (filter === undefined) return;
   const nulled = Object.fromEntries(payloadFieldsOf(collection).map((field) => [field, null]));
   const changed = (await documents.updateMany(filter, { $set: nulled })).modifiedCount;
   if (collection.erasure === ErasureAction.PayloadTombstone) outcome.tombstoned[name] = changed;
@@ -109,9 +108,10 @@ export async function erasedByMap(
   for (const [name, collection] of inOrderOf(map)) {
     if (collection.erasure === ErasureAction.Keep) continue;
     const filter = filterOf(collection, target, reach);
-    if (filter === undefined && !selectedViaParent(map, name, target, reach))
-      notSelected.push(name);
-    else await applied(connection, map, name, collection, filter, outcome);
+    if (filter !== undefined) await applied(connection, map, name, collection, filter, outcome);
+    // no key of the scope reaches it: it goes with its parent's documents when it has one the scope reaches
+    else if (!selectedViaParent(map, name, target, reach)) notSelected.push(name);
+    else if (collection.erasure === ErasureAction.Delete) outcome.erased[name] ??= 0;
   }
   return { ...outcome, notSelected };
 }

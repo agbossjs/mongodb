@@ -83,8 +83,9 @@ const pauses: ActorSpec = {
 const notices: ActorSpec = {
   collection: Collections.PauseNotices,
   rewrite: (document, map) => {
-    const list = Array.isArray(document.notices) ? (document.notices as unknown[]) : [];
-    const next = rewrittenActors(ActorShape.Notices, list, map) as unknown[];
+    // a document with no list of notices walks as it is: the walker leaves what is no list alone
+    const list: unknown = document.notices;
+    const next = rewrittenActors(ActorShape.Notices, list, map);
     const set: Document = {
       ...(JSON.stringify(next) === JSON.stringify(list) ? {} : { notices: next }),
     };

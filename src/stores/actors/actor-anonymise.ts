@@ -77,9 +77,11 @@ async function anonymisedCollection(
         pass.drain ? undefined : after,
       );
       if (batch.length === 0) break;
-      for (const one of batch)
+      for (const one of batch) {
         if ((await rewrittenOne(connection, spec, one._id, map)) && pass.drain) rewritten += 1;
-      after = batch[batch.length - 1]?._id;
+        // the next batch of a pass that pages starts after the last document of this one
+        after = one._id;
+      }
     }
   }
   return rewritten;

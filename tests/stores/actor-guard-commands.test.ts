@@ -190,12 +190,15 @@ describe("the guard of a stored value", () => {
     });
   });
 
-  it("returns the value untouched when the ring has no hash for its ids, asking for no rewrite", async () => {
+  it("returns the value untouched when the ring has no hash for its ids: no rewrite can match an empty list", async () => {
     const world = recordingDb({ [rewritesFindOne]: [{ _id: "x" }, null] });
     bound(world, ring({ lookupHashesOf: () => [] }));
 
-    expect(await guardedActors(scopeOf(world), "t", ActorShape.Pause, pause)).toBe(pause);
-    expect(world.of(Collections.ActorRewrites, "find")).toStrictEqual([]);
+    expect(await guardedActors(scopeOf(world), "t", ActorShape.Pause, pause)).toStrictEqual(pause);
+    expect(world.of(Collections.ActorRewrites, "find")[0]?.args[0]).toStrictEqual({
+      tenantId: "t",
+      lookupHash: { $in: [] },
+    });
   });
 
   it("leaves an actor with no rewrite as it is", async () => {

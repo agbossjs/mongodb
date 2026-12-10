@@ -100,6 +100,13 @@ describe("the filter of a scope's documents", () => {
     ).toStrictEqual({ $and: [{ tenantId: "t" }, { threadId: "th" }] });
   });
 
+  it("is reached through the roots for a tenant whose collection has no tenant key", () => {
+    expect(filter({ [DataKey.Root]: "root" }, TENANT)).toStrictEqual({ root: { $in: ["r1"] } });
+    expect(filter({ [DataKey.Execution]: "ex" }, TENANT)).toStrictEqual({
+      ex: { $in: ["r1", "e1"] },
+    });
+  });
+
   it("is undefined where no key of the collection reaches the scope", () => {
     expect(filter({ [DataKey.Tenant]: "tenantId" }, OWNER)).toBeUndefined();
     expect(filter({ [DataKey.Tenant]: "tenantId" }, THREAD)).toBeUndefined();

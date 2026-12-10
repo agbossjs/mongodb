@@ -102,6 +102,42 @@ describe("the trees of a scope", () => {
   });
 });
 
+describe("the order of the trees of a scope", () => {
+  it("is the database's: byte for byte in UTF-8, where UTF-16 code units would put an astral id first", async () => {
+    const astral = "\u{1F600}";
+    const fullstop = "\uFF61";
+    const world = recordingDb({
+      [`${Collections.ExecutionIds}.distinct`]: [[astral, fullstop]],
+      [fences]: [[], []],
+    });
+
+    const page = await scopedTrees(world.db as never, TENANT, { limit: 5 });
+
+    expect(page.items.map((item) => item.rootExecutionId)).toStrictEqual([fullstop, astral]);
+    const lookup = world.of(Collections.TreeFences, "find")[1]?.args[0] as {
+      _id: { $in: string[] };
+    };
+    expect(lookup._id.$in).toStrictEqual([treeIdOf("t", fullstop), treeIdOf("t", astral)]);
+  });
+
+  it("puts the keyed and the unkeyed trees in one byte order", async () => {
+    const world = recordingDb({
+      [`${Collections.ExecutionIds}.distinct`]: [["b", "d"]],
+      [fences]: [[fence("c"), fence("a")], []],
+    });
+
+    const page = await scopedTrees(world.db as never, TENANT, { limit: 9 });
+
+    expect(page.items.map((item) => item.rootExecutionId)).toStrictEqual(["a", "b", "c", "d"]);
+  });
+
+  it("holds none and names no next on a page of limit 0, whatever there is", async () => {
+    const world = recordingDb({ [fences]: [[fence("r1")]] });
+
+    expect(await scopedTrees(world.db as never, THREAD, { limit: 0 })).toStrictEqual({ items: [] });
+  });
+});
+
 describe("the trees of a tenant that no fence names", () => {
   const ids = `${Collections.ExecutionIds}.distinct`;
 

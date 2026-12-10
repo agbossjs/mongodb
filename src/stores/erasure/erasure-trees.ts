@@ -21,6 +21,9 @@ const Tree = z.object({
   erasedAt: z.date().nullish(),
 });
 
+/** Root ids in the order the database keeps them (the simple collation: byte for byte, UTF-8), not by UTF-16 code units. */
+const byBytes = (a: string, b: string): number => Buffer.compare(Buffer.from(a), Buffer.from(b));
+
 /** The fence documents of a scope: its tenant, and its owner or thread when it names one. */
 function filterOf(scope: ErasureScope): Filter<FenceDocument> {
   if (scope.kind === ErasureKind.Owner) return { tenantId: scope.tenantId, ownerId: scope.ownerId };
@@ -44,9 +47,7 @@ export async function scopedTrees(
   const rows = keyed.map((found) => Tree.parse(found));
   if (scope.kind === ErasureKind.Tenant)
     rows.push(...(await unkeyedRoots(db, scope, after, page.limit + 1)));
-  rows.sort((a, b) =>
-    a.rootExecutionId < b.rootExecutionId ? -1 : a.rootExecutionId > b.rootExecutionId ? 1 : 0,
-  );
+  rows.sort((a, b) => byBytes(a.rootExecutionId, b.rootExecutionId));
   const shown = rows.slice(0, page.limit);
   const items: ScopedTree[] = shown.map((row) => ({
     tenantId: row.tenantId,
@@ -76,7 +77,7 @@ async function unkeyedRoots(
     .distinct("rootExecutionId", { tenantId: scope.tenantId, rootExecutionId: { $gt: after } });
   const names = roots
     .filter((root): root is string => typeof root === "string")
-    .sort()
+    .sort(byBytes)
     .slice(0, limit);
   const named = new Set(
     (

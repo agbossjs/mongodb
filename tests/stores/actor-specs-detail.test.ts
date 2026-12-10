@@ -55,6 +55,7 @@ describe("a pause", () => {
     trail: [{ actor: { id: "alice" }, assignees: ["bob"] }],
   };
   const closing = { answer: { actor: { id: "alice", orgId: "o" }, value: 1 }, note: "n" };
+  const answered = { answer: { actor: { id: "carol" } } };
 
   it("rewrites its record, its closing answer and its assignees, and names the ids it holds now", () => {
     const done = pauses.rewrite(
@@ -118,9 +119,24 @@ describe("a pause", () => {
   });
 
   it("takes a closing with no answer as it is", () => {
-    const done = pauses.rewrite({ closing: text({ reason: "stop" }), actorIds: [] }, MAP);
+    const done = pauses.rewrite({ closing: '{ "reason": "stop" }', actorIds: [] }, MAP);
 
     expect(done).toStrictEqual({ set: {}, ids: [] });
+  });
+
+  it("names the ids of its closing answer and of its assignees field beside its record's, in that order", () => {
+    const done = pauses.rewrite(
+      {
+        record: text({ assignees: ["bob"] }),
+        closing: text(answered),
+        assignees: ["dave"],
+        actorIds: ["bob", "carol", "dave"],
+      },
+      KEEP,
+    );
+
+    expect(done.ids).toStrictEqual(["bob", "carol", "dave"]);
+    expect(done.set).toStrictEqual({});
   });
 
   it("refuses a record or a closing that is no JSON, naming which", () => {
