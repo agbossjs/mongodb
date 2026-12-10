@@ -1,7 +1,7 @@
 /**
  * The child queue's save and its isolated-worker list as the client sends them (a fake collection, no server).
  */
-import { ChildPlacement, ExecutionRecordStatus } from "@agboss/core";
+import { ChildPlacement, ExecutionError, ExecutionRecordStatus } from "@agboss/core";
 import type { Db } from "mongodb";
 import { describe, expect, it } from "vitest";
 import { MongoChildExecutionQueueRepository } from "../../src/index.js";
@@ -101,5 +101,17 @@ describe("the child queue's save and its isolated-worker list", () => {
       { status: ExecutionRecordStatus.Queued, placement: ChildPlacement.IsolatedWorker },
     ]);
     expect(sorts).toStrictEqual([{ depth: -1, queuedAt: 1 }, 7]);
+  });
+
+  it("a child of an erased tree is refused as an erased write of childQueue.saveIfAbsent, and nothing is queued", async () => {
+    const { collection, calls } = updating();
+    const erased = { ...collection, findOne: () => Promise.resolve({ erasedAt: NOW }) };
+
+    const refused = queue(erased).saveIfAbsent(child as never);
+
+    await expect(refused).rejects.toBeInstanceOf(ExecutionError.Erased);
+    await expect(refused).rejects.toMatchObject({ scopeKey: "childQueue.saveIfAbsent" });
+    // only the erased check's update of the tree's fence was sent
+    expect(calls).toHaveLength(1);
   });
 });
