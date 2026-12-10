@@ -67,12 +67,23 @@ describe("an erased tree refuses a pause and a checkpoint inside the write", () 
     await leases.markErased({ tenantId: "default", rootExecutionId: "gone", threadId: "gone" });
     const checkpoint = { ...emptyCheckpoint(), id: "c1" };
 
-    await expect(
-      checkpoints.put(config("gone"), checkpoint, { source: "loop", step: 0, parents: {} }, {}),
-    ).rejects.toBeInstanceOf(ExecutionError.Erased);
-    await expect(
-      checkpoints.putWrites(config("gone", "c1"), [["channel", 1]], "task"),
-    ).rejects.toBeInstanceOf(ExecutionError.Erased);
+    const put = checkpoints.put(
+      config("gone"),
+      checkpoint,
+      { source: "loop", step: 0, parents: {} },
+      {},
+    );
+    await expect(put).rejects.toBeInstanceOf(ExecutionError.Erased);
+    await expect(put).rejects.toMatchObject({
+      ...{ scopeKey: "putCheckpoint", effect: "putCheckpoint" },
+      ...{ tenantId: "default", rootExecutionId: "gone" },
+    });
+    const writes = checkpoints.putWrites(config("gone", "c1"), [["channel", 1]], "task");
+    await expect(writes).rejects.toBeInstanceOf(ExecutionError.Erased);
+    await expect(writes).rejects.toMatchObject({
+      ...{ scopeKey: "putCheckpointWrites", effect: "putCheckpointWrites" },
+      ...{ tenantId: "default", rootExecutionId: "gone" },
+    });
     expect(await connection.db.collection(Collections.Checkpoints).countDocuments()).toBe(0);
     expect(await connection.db.collection(Collections.CheckpointWrites).countDocuments()).toBe(0);
   });
