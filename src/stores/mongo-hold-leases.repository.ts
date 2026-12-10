@@ -7,6 +7,7 @@ import type {
 } from "@agboss/core";
 import type { ExecutionTree } from "@agboss/core/stores";
 import { clearedHold, heldTreesOf, latchedLift, raisedHold } from "./framework-hold.js";
+import { settled } from "../connection/outcome.js";
 import { marked } from "./lease-marks.js";
 import { MongoLeaseMarks } from "./mongo-lease-marks.repository.js";
 
@@ -23,20 +24,14 @@ export abstract class MongoHoldLeases extends MongoLeaseMarks {
     request: FrameworkHoldRequest,
     transition?: NewStatusTransition,
   ): Promise<FrameworkHold> {
-    const write = { clock: this.clock, transition };
-    return marked(
-      this.connection,
-      write,
-      "raiseFrameworkHold",
-      (scope) => raisedHold(scope, tree, { request, clock: this.clock, transition }),
-      true,
+    return this.connection.inTransaction(({ db, session }) =>
+      raisedHold({ db, session }, tree, { request, clock: this.clock, transition }),
     );
   }
 
   latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
-    const write = { clock: this.clock };
-    return marked(this.connection, write, "latchHoldLift", (scope) =>
-      latchedLift(scope, tree, this.clock.now().getTime()),
+    return settled("latchHoldLift", () =>
+      latchedLift({ db: this.connection.db }, tree, this.clock.now().getTime()),
     );
   }
 
