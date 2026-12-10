@@ -353,7 +353,7 @@ describe("a rank drawn twice", () => {
     ...{ snapshotFormatVersion: 2, payload: "{}", workflowConfigs: {} },
   };
 
-  const failing = (times: number, error: unknown) => {
+  const failing = (times: number, error: Error) => {
     let left = times;
     const world = fakeWorld();
     const store = new MongoBuildStore(
