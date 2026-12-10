@@ -8,6 +8,7 @@ import { ExecutionHistoryStatus, type ExecutionHistoryRecord } from "@agboss/cor
 import { describe, expect, it } from "vitest";
 import { MongoExecutionHistoryRepository } from "../../src/index.js";
 import { searchCommandOf } from "../../src/stores/history/history-search.js";
+import { historyCursorOf } from "@agboss/core/stores";
 import {
   historyRecordOf,
   recordTextOf,
@@ -26,7 +27,9 @@ const RECORD: ExecutionHistoryRecord = {
 const ID = idOf(RECORD.tenantId, RECORD.executionId);
 
 /** A repository on a fake collection that logs every command and answers with `results`. */
-function recording(results: { updated?: object; found?: object[]; count?: number } = {}) {
+function recording(
+  results: { updated?: object; found?: object[]; batches?: object[][]; count?: number } = {},
+) {
   const log: unknown[][] = [];
   const cursor = {
     sort: (sort: unknown) => {
@@ -37,7 +40,7 @@ function recording(results: { updated?: object; found?: object[]; count?: number
       log.push(["limit", limit]);
       return cursor;
     },
-    toArray: () => Promise.resolve(results.found ?? []),
+    toArray: () => Promise.resolve(results.batches?.shift() ?? results.found ?? []),
   };
   const collection = {
     updateOne: (...args: unknown[]) => {
@@ -318,4 +321,210 @@ describe("a history document read back", () => {
       }),
     ).toThrow(expect.objectContaining({ code: "store.unreadable-record" }));
   });
+});
+
+describe("the history store's commands, in detail", () => {
+  const cutoff = new Date("2026-02-01T00:00:00.000Z");
+  const aged = (at: number) => ({
+    _id: idOf("acme", `run-${String(at).padStart(4, "0")}`),
+    tenantId: "acme",
+    executionId: `run-${String(at).padStart(4, "0")}`,
+    endedAt: new Date(Date.parse(START) + at),
+    rev: 1,
+    record: recordTextOf(RECORD),
+    feedback: [],
+    anomalies: [],
+  });
+  const batchOf = (from: number, count: number) =>
+    Array.from({ length: count }, (_unused, at) => aged(from + at));
+
+  it("a compaction pages: the next batch starts after the last document read, in the index's order, and is asked for what is left", async () => {
+    const first = batchOf(0, 200);
+    const { history, log } = recording({ batches: [first, batchOf(200, 3)] });
+
+    expect(await history.compactPayloadsBefore(cutoff, 250)).toBe(203);
+
+    const finds = log.filter(([name]) => name === "find") as [string, { $and: object[] }][];
+    expect(finds).toHaveLength(2);
+    expect(finds[0]?.[1].$and).toHaveLength(1);
+    const last = first[199];
+    expect(finds[1]?.[1].$and[1]).toStrictEqual({
+      $or: [
+        { endedAt: { $gt: last?.endedAt } },
+        { endedAt: last?.endedAt, _id: { $gt: last?._id } },
+      ],
+    });
+    expect(log.filter(([name]) => name === "sort")).toStrictEqual([
+      ["sort", { endedAt: 1, _id: 1 }],
+      ["sort", { endedAt: 1, _id: 1 }],
+    ]);
+    expect(log.filter(([name]) => name === "limit")).toStrictEqual([
+      ["limit", 200],
+      ["limit", 50],
+    ]);
+  });
+
+  it("a compaction stops at a short batch and at an empty one, asking once", async () => {
+    const short = recording({ batches: [batchOf(0, 3)] });
+    expect(await short.history.compactPayloadsBefore(cutoff)).toBe(3);
+    expect(short.log.filter(([name]) => name === "find")).toHaveLength(1);
+
+    const empty = recording({ batches: [[]] });
+    expect(await empty.history.compactPayloadsBefore(cutoff)).toBe(0);
+    expect(empty.log.filter(([name]) => name === "find")).toHaveLength(1);
+  });
+
+  it("a page that is exactly full has no cursor; one more document gives it", async () => {
+    const doc = (executionId: string, startedMs: number) => ({
+      _id: idOf("acme", executionId),
+      tenantId: "acme",
+      executionId,
+      startedMs,
+      record: recordTextOf({ ...RECORD, executionId }),
+      feedback: [],
+      anomalies: [],
+    });
+    const search = { from: new Date(START), to: new Date("2026-01-06T00:00:00.000Z"), limit: 2 };
+
+    const full = recording({ found: [doc("a", 1), doc("b", 2)] });
+    const page = await full.history.query(search);
+    expect(page.items.map((item) => item.executionId)).toStrictEqual(["a", "b"]);
+    expect(Object.keys(page)).toStrictEqual(["items"]);
+
+    const more = recording({ found: [doc("a", 1), doc("b", 2), doc("c", 3)] });
+    expect((await more.history.query(search)).nextCursor).toBeDefined();
+  });
+
+  it("every read by id, execution or thread asks for the oldest start first", async () => {
+    const reads = [
+      (history: ReturnType<typeof recording>["history"]) =>
+        history.findByTenantIdAndExecutionId("acme", "run-1"),
+      (history: ReturnType<typeof recording>["history"]) => history.findAllByExecutionId("run-1"),
+      (history: ReturnType<typeof recording>["history"]) =>
+        history.findAllByTenantIdAndThreadId("acme", "thread-1"),
+    ];
+    for (const read of reads) {
+      const { history, log } = recording();
+      await read(history);
+      expect(log.filter(([name]) => name === "sort")).toStrictEqual([
+        ["sort", { startedMs: 1, tenantId: 1, executionId: 1 }],
+      ]);
+    }
+  });
+
+  it("the keyset after a cursor is three alternatives: a later start, the same start and a later tenant, the same both and a later execution", () => {
+    const cursor = historyCursorOf({ startedMilliseconds: 7, tenantId: "t", executionId: "e" });
+    const found = searchCommandOf({
+      from: new Date(START),
+      to: new Date("2026-01-06T00:00:00.000Z"),
+      cursor,
+    });
+    expect((found.filter as { $and: object[] }).$and[1]).toStrictEqual({
+      $or: [
+        { startedMs: { $gt: 7 } },
+        { startedMs: 7, tenantId: { $gt: "t" } },
+        { startedMs: 7, tenantId: "t", executionId: { $gt: "e" } },
+      ],
+    });
+  });
+
+  it("a save names the actors of the record's pauses in the document, none by default", () => {
+    const named = savePipelineOf(RECORD, ["a-1", "a-2"])[0] as { $set: Record<string, unknown> };
+    const none = savePipelineOf(RECORD)[0] as { $set: Record<string, unknown> };
+
+    expect(named.$set.actorIds).toStrictEqual({ $literal: ["a-1", "a-2"] });
+    expect(none.$set.actorIds).toStrictEqual({ $literal: [] });
+  });
+
+  it("a save keeps the record's compaction mark as it is: set when compacted, false when not", () => {
+    const setOf = (record: ExecutionHistoryRecord): Record<string, unknown> =>
+      (savePipelineOf(record)[0] as { $set: Record<string, unknown> }).$set;
+
+    expect(setOf({ ...RECORD, payloadCompacted: true }).payloadCompacted).toBe(true);
+    expect(setOf(RECORD).payloadCompacted).toBe(false);
+  });
+
+  it("the ping is the connection's: its refusal is the store's", async () => {
+    const down = new MongoExecutionHistoryRepository({
+      ping: () => Promise.reject(new Error("no answer")),
+    } as never);
+    await expect(down.ping()).rejects.toThrow("no answer");
+  });
+
+  it("a save of an erased tree is refused as a write of the history save, naming it", async () => {
+    const erased = { findOne: () => Promise.resolve({ erasedAt: new Date(START) }) };
+    const collection = { ...erased, updateOne: () => Promise.resolve({ matchedCount: 1 }) };
+    const db = { collection: () => collection };
+    const history = new MongoExecutionHistoryRepository({
+      db,
+      inTransaction: (work: (transaction: unknown) => Promise<unknown>) =>
+        work({ db, session: {} }),
+    } as never);
+
+    await expect(history.save(RECORD)).rejects.toMatchObject({
+      scopeKey: "executionHistory.save",
+      effect: "executionHistory.save",
+      tenantId: RECORD.tenantId,
+    });
+  });
+});
+
+describe("a history document that cannot be read, in detail", () => {
+  const unreadable = (row: unknown): unknown => {
+    try {
+      historyRecordOf(row);
+    } catch (error) {
+      return error;
+    }
+    return undefined;
+  };
+
+  it("names the record, the execution and the field of a row that is no document", () => {
+    const error = unreadable({ executionId: "run-9" });
+
+    expect(error).toMatchObject({ code: "store.unreadable-record" });
+    expect(String(error)).toContain("execution history record");
+    expect(String(error)).toContain("run-9");
+  });
+
+  it("names the record and the execution of a text that is no JSON", () => {
+    const error = unreadable({ executionId: "run-9", record: "{nope" });
+
+    expect(String(error)).toContain("execution history record");
+    expect(String(error)).toContain("run-9");
+  });
+
+  it("names the feedback and the anomaly whose text is no JSON", () => {
+    const feedback = unreadable({
+      ...{ executionId: "run-9", record: recordTextOf(RECORD) },
+      ...{ feedback: ["{nope"] },
+    });
+    const anomaly = unreadable({
+      ...{ executionId: "run-9", record: recordTextOf(RECORD) },
+      ...{ anomalies: ["{nope"] },
+    });
+
+    expect(String(feedback)).toContain("execution history feedback");
+    expect(String(anomaly)).toContain("execution history anomaly");
+  });
+
+  it("reads a document with no feedback or anomaly texts as one with none", () => {
+    const read = historyRecordOf({ executionId: RECORD.executionId, record: recordTextOf(RECORD) });
+
+    expect(read.feedback).toStrictEqual([]);
+    expect(read.anomalies).toStrictEqual([]);
+  });
+
+  it.each(["5", "null", '"text"', "true"])(
+    "refuses a record text of %s whole, as one that is no record",
+    (text) => {
+      const error = unreadable({
+        ...{ executionId: "run-9", record: text },
+        ...{ feedback: [JSON.stringify({ recordedAt: START, score: 1, kind: "k", tags: [] })] },
+      });
+
+      expect(error).toMatchObject({ code: "store.unreadable-record" });
+      expect(String(error)).not.toContain("feedback");
+    },
+  );
 });
