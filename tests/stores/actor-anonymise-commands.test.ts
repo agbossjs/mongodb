@@ -18,12 +18,10 @@ import { idOf } from "../../src/stores/keys.js";
 import { recordingDb, SESSION } from "../support/recording-db.js";
 
 const REWRITE = { lookupHash: "h1", pseudonym: "anon:1", anonymiseOrgId: false, keyChecks: ["kc"] };
-const rewritesOf =
-  (...seen: unknown[][]) =>
-  (tenant: string, actor: string, rewrite: unknown) => {
-    seen.push([tenant, actor, rewrite]);
-    return [{ ...REWRITE }, { ...REWRITE, lookupHash: "h0" }];
-  };
+const rewritesOf = (seen: unknown[][]) => (tenant: string, actor: string, rewrite: unknown) => {
+  seen.push([tenant, actor, rewrite]);
+  return [{ ...REWRITE }, { ...REWRITE, lookupHash: "h0" }];
+};
 const request = (
   seen: unknown[][] = [],
   rewrite: Partial<typeof REWRITE> = {},
