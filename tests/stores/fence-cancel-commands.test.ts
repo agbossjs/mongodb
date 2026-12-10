@@ -10,7 +10,10 @@ import { effectKeyForTesting } from "@agboss/core/testing/contracts";
 import type { Db } from "mongodb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { checkCancel, markCancel } from "../../src/stores/cancel-fence.js";
+import { Collections } from "../../src/index.js";
+import { treeIdOf } from "../../src/stores/keys.js";
 import { latestExpiry } from "../../src/stores/fence.js";
+import { recordingDb, SESSION as RECORDED } from "../support/recording-db.js";
 
 const logged = vi.hoisted(() => vi.fn());
 
@@ -122,6 +125,54 @@ describe("checkCancel: the pause fence", () => {
     await expect(
       checkCancel(holding({ token: 1 }), SESSION, keyOf(1, "root-1")),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe("checkCancel: where a child reads its root's token", () => {
+  const child = effectKeyForTesting({
+    scopeKey: "default:root-1",
+    tenantId: "default",
+    leaseExecutionId: "child-1",
+    rootExecutionId: "root-1",
+    token: 10,
+    idempotencyKey: "child-1:charge:1",
+    name: "charge",
+  });
+  const fencedAt = (token: number) => ({
+    [`${Collections.TreeFences}.findOne`]: [{ fencedThroughToken: token }],
+  });
+
+  it("reads the lease document of its own root, in the write's session", async () => {
+    const world = recordingDb({
+      ...fencedAt(3),
+      [`${Collections.ExecutionLeases}.findOne`]: [{ token: 4 }],
+    });
+
+    await expect(checkCancel(world.db as never, RECORDED as never, child)).resolves.toBeUndefined();
+
+    expect(world.of(Collections.ExecutionLeases, "findOne")[0]?.args).toStrictEqual([
+      { _id: treeIdOf("default", "root-1") },
+      { session: RECORDED },
+    ]);
+  });
+
+  it("is refused when its root has no lease document at all: the fence is above the token it never had", async () => {
+    const world = recordingDb({
+      ...fencedAt(3),
+      [`${Collections.ExecutionLeases}.findOne`]: [null],
+    });
+
+    await expect(checkCancel(world.db as never, RECORDED as never, child)).rejects.toThrowError(
+      pauseFencedOf(child),
+    );
+  });
+
+  it("reads no lease at all when the tree has no fence", async () => {
+    const world = recordingDb({ [`${Collections.TreeFences}.findOne`]: [{}] });
+
+    await expect(checkCancel(world.db as never, RECORDED as never, child)).resolves.toBeUndefined();
+
+    expect(world.of(Collections.ExecutionLeases)).toStrictEqual([]);
   });
 });
 
