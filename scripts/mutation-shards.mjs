@@ -100,7 +100,7 @@ export const SHARDS = {
   // knows of, the close that kills them, and the client it runs on
   "queue-watch": {
     mutate: ["src/stores/queue-{changes,watch,watch-cursors}.ts", "src/connection/watch-client.ts"],
-    tests: ["tests/stores/queue-watch*.test.ts"],
+    tests: ["tests/stores/queue-watch*.test.ts", "tests/connection/watch-client*.test.ts"],
   },
   // the A2A direct-message store (agbossjs/mongodb#104): one accept of a message on two instances, the
   // once-only reply by its attempt, the takeover of an expired attempt (`retakeIfExpired`: a live attempt

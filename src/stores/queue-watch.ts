@@ -56,7 +56,8 @@ export class MongoQueueWatch implements ChildExecutionQueueWatch {
   readonly #stopped = new AbortController();
   #open: OpenStream | undefined;
   #generations = 0;
-  #reopening: Promise<void> | undefined;
+  /** Every reopen started, each after the ones before it (a loss during one's reap starts another): the close waits for them all. */
+  #reopening: Promise<unknown> = Promise.resolve();
   /** The one close, once asked (a second `close()` returns it). */
   #closing: Promise<void> | undefined;
   /** Cursors of streams dropped as dead, still to be killed on the server. */
@@ -95,11 +96,9 @@ export class MongoQueueWatch implements ChildExecutionQueueWatch {
     const open = this.#open;
     this.#open = undefined;
     open?.beat.abort();
-    // every reopen under way, the ones a loss during another's reap started included (agbossjs/agboss#1254)
-    for (let reopening = this.#reopening; reopening !== undefined; reopening = this.#reopening) {
-      await reopening;
-      if (this.#reopening === reopening) break;
-    }
+    // every reopen under way, the ones a loss during another's reap started included (agbossjs/agboss#1254); the stop
+    // above ends the losses that would start more
+    await this.#reopening;
     await this.#reap();
     if (open !== undefined) await this.#closeAndKill(open);
   }
@@ -240,11 +239,8 @@ export class MongoQueueWatch implements ChildExecutionQueueWatch {
       ...open.cursors.map((cursor) => ({ ...cursor, generation: open.generation })),
     );
     void this.#closeStream(open);
-    // a loss of the stream this reopen adopts, during its reap, starts a second reopen: the first one's end must not clear it
-    const reopening: Promise<void> = this.#reopen().finally(() => {
-      if (this.#reopening === reopening) this.#reopening = undefined;
-    });
-    this.#reopening = reopening;
+    // a loss of the stream this reopen adopts, during its reap, starts a second reopen: the close waits for both
+    this.#reopening = Promise.all([this.#reopening, this.#reopen()]);
   }
 
   async #reopen(): Promise<void> {
