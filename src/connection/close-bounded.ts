@@ -89,32 +89,34 @@ function driverVersion(): string {
   }
 }
 
+const TOPOLOGY = "client.topology (an object)";
+const TOPOLOGY_CLOSE = "client.topology.close (a function)";
+const SERVERS = "client.topology.s.servers (a Map)";
+const CHECKED_OUT = "client.topology.s.servers[].pool.checkedOut (a Set)";
+
 /**
  * The first internal the bounded stop reaches that `client` (connected) does not have in the
  * expected shape: `client.topology` an object with a `close` function and `s.servers` a `Map`, each
  * server's `pool.checkedOut` a `Set`; `undefined` when all are there.
  */
 export function missingDriverInternal(client: MongoClient): string | undefined {
-  const topology = read(client, "topology");
-  if (typeof topology !== "object" || topology === null) return "client.topology (an object)";
-  if (typeof read(topology, "close") !== "function") return "client.topology.close (a function)";
-  const servers = read(read(topology, "s"), "servers");
-  if (!(servers instanceof Map)) return "client.topology.s.servers (a Map)";
-  for (const server of servers.values())
-    if (!(read(read(server, "pool"), "checkedOut") instanceof Set))
-      return "client.topology.s.servers[].pool.checkedOut (a Set)";
-  return undefined;
-}
-
-/**
- * One internal as the check reads it (agbossjs/agboss#1349): a getter the driver reshaped to throw is the internal missing —
- * never the driver's own error, which would escape as an untyped one with the driver's text.
- */
-function read(target: unknown, key: string): unknown {
+  // what is being read when a getter the driver reshaped throws (agbossjs/agboss#1349): that internal is the one
+  // missing — never the driver's own error, which would escape as an untyped one with the driver's text
+  let reading = TOPOLOGY;
   try {
-    return member(target, key);
-  } catch {
+    const topology = member(client, "topology");
+    if (typeof topology !== "object" || topology === null) return TOPOLOGY;
+    reading = TOPOLOGY_CLOSE;
+    if (typeof member(topology, "close") !== "function") return TOPOLOGY_CLOSE;
+    reading = SERVERS;
+    const servers = member(member(topology, "s"), "servers");
+    if (!(servers instanceof Map)) return SERVERS;
+    reading = CHECKED_OUT;
+    for (const server of servers.values())
+      if (!(member(member(server, "pool"), "checkedOut") instanceof Set)) return CHECKED_OUT;
     return undefined;
+  } catch {
+    return reading;
   }
 }
 

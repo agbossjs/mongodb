@@ -47,4 +47,65 @@ describe("the driver internals the bounded stop reaches", () => {
     expect(missingDriverInternal(client)).toBe("client.topology (an object)");
     expect(missingDriverInternal(inner)).toBe("client.topology.s.servers (a Map)");
   });
+
+  it("name the internal whose getter throws, whichever of them it is", () => {
+    const throws = (): never => {
+      throw new Error("the driver reshaped it");
+    };
+    const servers = (pool: unknown) => new Map([["a", { pool }]]);
+
+    expect(
+      missingDriverInternal(
+        clientOf({
+          get close(): never {
+            return throws();
+          },
+          s: { servers: new Map() },
+        }),
+      ),
+    ).toBe("client.topology.close (a function)");
+    expect(
+      missingDriverInternal(
+        clientOf({
+          close: () => undefined,
+          s: {
+            get servers(): never {
+              return throws();
+            },
+          },
+        }),
+      ),
+    ).toBe("client.topology.s.servers (a Map)");
+    expect(
+      missingDriverInternal(
+        clientOf(
+          topologyWith(
+            servers({
+              get checkedOut(): never {
+                return throws();
+              },
+            }),
+          ),
+        ),
+      ),
+    ).toBe("client.topology.s.servers[].pool.checkedOut (a Set)");
+    expect(
+      missingDriverInternal(
+        clientOf(
+          topologyWith(
+            new Map([
+              [
+                "a",
+                {
+                  get pool(): never {
+                    return throws();
+                  },
+                },
+              ],
+            ]),
+          ),
+        ),
+      ),
+    ).toBe("client.topology.s.servers[].pool.checkedOut (a Set)");
+  });
 });
