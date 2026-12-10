@@ -21,6 +21,7 @@ export interface PauseActorParts {
 
 /** The parts guarded, and the ids the whole names. */
 export interface GuardedPauseParts extends PauseActorParts {
+  readonly assignees: string[] | undefined;
   readonly actorIds: string[];
 }
 
@@ -33,7 +34,7 @@ async function guardedClosing(
   closing: string,
 ): Promise<{ readonly text: string; readonly ids: readonly string[] }> {
   const parsed = parsedAs("pause closing", closing, {}, z.record(z.string(), z.unknown()));
-  if (parsed.answer === undefined) return { text: closing, ids: NO_ACTORS };
+  // a closing with no answer names no actor: the guard passes `undefined` through, and its text stays as it is
   const answer = await guardedActors(scope, tenantId, ActorShape.PauseAnswer, parsed.answer);
   return {
     text: answer === parsed.answer ? closing : JSON.stringify({ ...parsed, answer }),
@@ -119,9 +120,7 @@ function writtenParts(
   return {
     ...(set.record === undefined ? {} : { record: guarded.record }),
     ...(set.closing === undefined ? {} : { closing: guarded.closing }),
-    ...(set.assignees === undefined || guarded.assignees === undefined
-      ? {}
-      : { assignees: [...guarded.assignees] }),
+    ...(set.assignees === undefined ? {} : { assignees: guarded.assignees }),
   };
 }
 
