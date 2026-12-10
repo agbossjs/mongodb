@@ -32,7 +32,7 @@ describe("a poll with an Invalid Date", () => {
   it("is refused by the field's name, nothing read or written", async () => {
     const claim = await refusalOf(() => Promise.resolve(store.claimPoll("t", "p", NOW, BAD, "k")));
     const schedule = await refusalOf(() =>
-      store.reschedulePoll("t", "p", "k", { at: NOW, nextPollAt: BAD }),
+      store.reschedulePoll("t", "p", "k", { at: NOW, nextPollAt: BAD, failures: 0 }),
     );
     const scan = await refusalOf(() => dueForPoll(world.db as never, BAD, 10));
 

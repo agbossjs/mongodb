@@ -116,7 +116,7 @@ describe("agbossjs/agboss#906 D4: MongoDB paused runs", () => {
   it("a stored document that is no paused run at all is refused by its run id and the field that failed", async () => {
     const { db } = connectionTo(database.url());
     await db
-      .collection(Collections.PausedExecutions)
+      .collection<{ _id: string; [field: string]: unknown }>(Collections.PausedExecutions)
       .replaceOne(
         { _id: idOf("acme", "thread-1") },
         {

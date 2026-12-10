@@ -36,7 +36,7 @@ export interface IdleThread {
 }
 
 /** Where the last look of each workflow stopped (decision 61): the next goes on from there. */
-export type IdleResume = Map<string, IdleThread>;
+export type IdleResume = Map<string, IdleThread | undefined>;
 
 /** Whether a tree has ended: asked once per run of a thread. */
 export type IsRunEnded = (tree: {
@@ -196,7 +196,7 @@ async function lookAt(
       return removed;
     }
     after = page[page.length - 1];
-    if (after !== undefined) resumeAt.set(workflow, after);
+    resumeAt.set(workflow, after);
   }
   return removed;
 }
