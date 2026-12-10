@@ -520,11 +520,12 @@ describe("a history document that cannot be read, in detail", () => {
     (text) => {
       const error = unreadable({
         ...{ executionId: "run-9", record: text },
-        ...{ feedback: [JSON.stringify({ recordedAt: START, score: 1, kind: "k", tags: [] })] },
+        ...{ feedback: ["{not json"], anomalies: ["{not json"] },
       });
 
       expect(error).toMatchObject({ code: "store.unreadable-record" });
-      expect(String(error)).not.toContain("feedback");
+      expect(String(error)).not.toContain("execution history feedback");
+      expect(String(error)).not.toContain("execution history anomaly");
     },
   );
 });

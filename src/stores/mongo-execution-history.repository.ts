@@ -144,8 +144,9 @@ export class MongoExecutionHistoryRepository extends ExecutionHistoryRepository 
         .limit(size)
         .toArray();
       for (const document of batch) compacted += await this.#compacted(document);
-      const last = batch.at(-1);
-      if (last === undefined || batch.length < size) break;
+      // a short batch is the last; a full one holds `size` >= 1 documents, so it has a last
+      if (batch.length < size) break;
+      const last = batch[size - 1] as HistoryDocument;
       after = {
         $or: [
           { endedAt: { $gt: last.endedAt } },
@@ -190,20 +191,19 @@ export class MongoExecutionHistoryRepository extends ExecutionHistoryRepository 
       .sort({ startedMs: 1, tenantId: 1, executionId: 1 })
       .limit(limit + 1)
       .toArray();
-    const page = found.slice(0, limit);
-    const last = page.at(-1);
-    const items = page.map(historyRecordOf);
-    return found.length > limit && last !== undefined
-      ? {
-          items,
-          // the position of the document's own key, never the record's start text
-          nextCursor: historyCursorOf({
-            startedMilliseconds: last.startedMs,
-            tenantId: last.tenantId,
-            executionId: last.executionId,
-          }),
-        }
-      : { items };
+    const items = found.slice(0, limit).map(historyRecordOf);
+    if (found.length <= limit) return { items };
+    // a page asked for at least one (`searchCommandOf`) and one more was found: it has a last
+    const last = found[limit - 1] as HistoryDocument;
+    return {
+      items,
+      // the position of the document's own key, never the record's start text
+      nextCursor: historyCursorOf({
+        startedMilliseconds: last.startedMs,
+        tenantId: last.tenantId,
+        executionId: last.executionId,
+      }),
+    };
   }
 
   /** Removes the ended records that ended before `cutoff`; how many went (a running row has no end). */
