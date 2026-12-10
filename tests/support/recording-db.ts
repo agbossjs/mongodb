@@ -47,9 +47,9 @@ export function recordingDb(script: Record<string, unknown[]> = {}): RecordingDb
             const key = `${name}.${method}`;
             if (method !== "find" && method !== "aggregate") {
               const list = queued.get(key);
-              return Promise.resolve(
-                list !== undefined && list.length > 0 ? list.shift() : DEFAULTS[method],
-              );
+              const answer =
+                list !== undefined && list.length > 0 ? list.shift() : DEFAULTS[method];
+              return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
             }
             const cursor = {
               sort: (...sortArgs: unknown[]) => {
