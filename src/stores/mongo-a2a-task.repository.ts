@@ -31,6 +31,9 @@ import { savedOrKept } from "./a2a-tasks/a2a-message-save.js";
 import { pageOf } from "./a2a-tasks/a2a-task-pages.js";
 import { sweptOrphanMessagesBefore, sweptTerminalBefore } from "./a2a-tasks/a2a-task-sweep.js";
 import { DUPLICATE_KEY, hasCode } from "./keys.js";
+import type { DataMap } from "@agboss/core";
+import { A2A_TASK_DATA_MAP } from "./erasure/data-maps-calls.js";
+import { erasingBy } from "./erasure/erase-by-map.js";
 
 /** How often an accept that lost an insert race to a commit is read again (then it rejects). */
 const ACCEPT_ATTEMPTS = 3;
@@ -69,8 +72,14 @@ const messagesOf = (db: Db): Collection<A2AMessageDocument> =>
  *
  * Listed in `@Application({ providers })` with `mongodbUrl`.
  */
-@Injectable({ deps: [MongoConnection] })
+@Injectable({ deps: [MongoConnection], effect: "writes-db" })
 export class MongoA2ATaskRepository extends A2ATaskRepository {
+  /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
+  static readonly dataMap: DataMap = A2A_TASK_DATA_MAP;
+
+  /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
+  readonly eraseData = erasingBy(() => this.connection, A2A_TASK_DATA_MAP);
+
   static override readonly store: StoreDescriptor = { backend: "mongodb" };
 
   constructor(private readonly connection: MongoConnection) {

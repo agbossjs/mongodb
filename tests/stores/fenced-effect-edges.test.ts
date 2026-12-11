@@ -136,7 +136,9 @@ describe("the stored result", () => {
     const stored = await connection.db
       .collection(Collections.FencedEffectResults)
       .findOne({}, { projection: { _id: 0 } });
-    expect(Object.keys(stored ?? {}).sort()).toEqual(["expiresAt", "result", "storedAt", "token"]);
+    expect(Object.keys(stored ?? {}).sort()).toEqual([
+      ...["expiresAt", "result", "rootExecutionId", "storedAt", "tenantId", "token"],
+    ]);
   });
 
   it("of a key with a business key and no origin has the fingerprint and no origin field", () => {
@@ -165,6 +167,19 @@ describe("the stored result", () => {
 
     expect(replayed).toMatchObject({ status: IdempotencyRunStatus.Replayed, token: 1 });
     expect(replayed).not.toHaveProperty("replayedFrom");
+  });
+
+  it("a stored result that is not one is refused as an unreadable fenced effect result", () => {
+    const lease = {
+      tenantId: TENANT,
+      rootExecutionId: "r",
+      holderInstanceId: "h",
+      token: 1,
+    } as ExecutionLease;
+
+    expect(() => replayOf(keyOf(lease, "plain"), { token: "one" })).toThrowError(
+      /a stored fenced effect result is not readable/u,
+    );
   });
 });
 

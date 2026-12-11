@@ -17,6 +17,9 @@ export interface OutboundCallDocument {
   record: OutboundCallRecord;
   tenantId: string;
   rootExecutionId: string;
+  /** The owner and thread of the key (#1471): what an erasure of either selects the call by. */
+  ownerId?: string;
+  threadId?: string;
   status: OutboundCallStatus;
   attempt: number;
   attemptOwner: string;

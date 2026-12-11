@@ -94,6 +94,26 @@ describe("#1236: a driver without them fails loudly, naming its version and the 
     expect(missingDriverInternal(client)).toBe("client.topology (an object)");
   });
 
+  it("agbossjs/agboss#1349: a getter that throws is the internal missing, thrown as MongoDriverInternalsError with none of the driver's text", () => {
+    const client = new MongoClient("mongodb://127.0.0.1:1/?directConnection=true");
+    Object.defineProperty(client, "topology", {
+      configurable: true,
+      get() {
+        throw new Error("client.topology was removed; secret driver text");
+      },
+    });
+
+    expect(missingDriverInternal(client)).toBe("client.topology (an object)");
+    let thrown: unknown;
+    try {
+      assertDriverInternals(client);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(MongoDriverInternalsError);
+    expect((thrown as Error).message).not.toContain("secret driver text");
+  });
+
   it("a null topology is no topology either: named as such, not as its missing close", () => {
     const client = new MongoClient("mongodb://127.0.0.1:1/?directConnection=true");
     Object.defineProperty(client, "topology", { value: null, configurable: true });

@@ -177,11 +177,6 @@ const CASES: readonly WriteCase[] = [
     applied: async () => (await count(Collections.MeshRequests)) === 0,
   },
   {
-    name: "execution tree: saveIfAbsentInTree",
-    write: () => trees().saveIfAbsentInTree(TREE, "k1", { v: 1 }),
-    applied: async () => (await count(Collections.ExecutionTreeKeys)) === 1,
-  },
-  {
     name: "execution tree: deleteAllInTree",
     setup: () => trees().saveIfAbsentInTree(TREE, "k1", { v: 1 }),
     write: () => trees().deleteAllInTree(TREE),
@@ -204,29 +199,8 @@ const CASES: readonly WriteCase[] = [
     applied: async () => (await count(Collections.RateLimitWindows)) === 0,
   },
   {
-    name: "child queue: saveIfAbsent",
-    write: () =>
-      queue().saveIfAbsent({
-        ...{ tenantId: "default", executionId: "child-1", rootExecutionId: "root-1" },
-        ...{ parentExecutionId: "root-1", rootWorkflow: "w", workflow: "w", depth: 1, run: "{}" },
-        ...{ status: ExecutionRecordStatus.Queued, queuedAt: BEFORE },
-      }),
-    applied: async () => (await count(Collections.ChildExecutionQueue)) === 1,
-  },
-  {
     name: "child queue: deleteAllByTenantIdAndRootExecutionId",
     write: () => queue().deleteAllByTenantIdAndRootExecutionId("default", "root-1"),
-  },
-  {
-    name: "checkpoint: put",
-    write: () =>
-      checkpoints().put(
-        THREAD,
-        { ...emptyCheckpoint(), id: "1ef-76" },
-        { source: "loop", step: 1, parents: {} },
-        {},
-      ),
-    applied: async () => (await count(Collections.Checkpoints)) === 1,
   },
   {
     name: "checkpoint: deleteThread",
@@ -337,6 +311,39 @@ const CASES: readonly WriteCase[] = [
   },
 ];
 
+/**
+ * The writes that run in one transaction with the erased check (#1471, D25): a failure of a statement inside it aborts the
+ * transaction, so nothing of it is applied and the error is the statement's own (a commit's is unknown: `commitErrorOf`).
+ */
+const TRANSACTIONAL: readonly WriteCase[] = [
+  {
+    name: "execution tree: saveIfAbsentInTree",
+    write: () => trees().saveIfAbsentInTree(TREE, "k1", { v: 1 }),
+    applied: async () => (await count(Collections.ExecutionTreeKeys)) === 1,
+  },
+  {
+    name: "child queue: saveIfAbsent",
+    write: () =>
+      queue().saveIfAbsent({
+        ...{ tenantId: "default", executionId: "child-1", rootExecutionId: "root-1" },
+        ...{ parentExecutionId: "root-1", rootWorkflow: "w", workflow: "w", depth: 1, run: "{}" },
+        ...{ status: ExecutionRecordStatus.Queued, queuedAt: BEFORE },
+      }),
+    applied: async () => (await count(Collections.ChildExecutionQueue)) === 1,
+  },
+  {
+    name: "checkpoint: put",
+    write: () =>
+      checkpoints().put(
+        THREAD,
+        { ...emptyCheckpoint(), id: "1ef-76" },
+        { source: "loop", step: 1, parents: {} },
+        {},
+      ),
+    applied: async () => (await count(Collections.Checkpoints)) === 1,
+  },
+];
+
 describe("agbossjs/mongodb#76: a single-command write answered with an error after it was applied is unknown", () => {
   it.each(CASES.map((one) => [one.name, one] as const))("%s", async (_name, one) => {
     await one.setup?.();
@@ -354,6 +361,21 @@ describe("agbossjs/mongodb#76: a single-command write answered with an error aft
       await admin().db("admin").command({ configureFailPoint: "failCommand", mode: "off" });
       expect(await one.applied()).toBe(true);
     }
+  });
+});
+
+describe("agbossjs/mongodb#76: a write in a transaction that is answered with an error aborts with it: known, nothing applied", () => {
+  it.each(TRANSACTIONAL.map((one) => [one.name, one] as const))("%s", async (_name, one) => {
+    await one.setup?.();
+    await applyThenFail();
+
+    const failure: unknown = await one.write().catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(MongoWriteConcernError);
+    expect(isStoreOutcomeUnknown(failure)).toBe(false);
+    await admin().db("admin").command({ configureFailPoint: "failCommand", mode: "off" });
+    // the transaction was aborted with the statement's error: what its statements wrote is not there
+    expect(await one.applied?.()).toBe(false);
   });
 });
 

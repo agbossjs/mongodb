@@ -59,56 +59,6 @@ export async function recordsByStatus(
   return oldest(db, { status, seq: { $gt: from } }, limit);
 }
 
-/** Original (not replayed) records of a prompt version, a run in flight left out. */
-export const recordsByVersion = (
-  db: Db,
-  workflow: string,
-  promptVersion: string,
-  limit: number,
-): Promise<Turn[]> =>
-  oldest(
-    db,
-    { workflow: workflow, promptVersion, replayOf: null, status: { $ne: "running" } },
-    limit,
-  );
-
-/** Answered records without a score, of one prompt version or of all. */
-export async function unscoredRecords(
-  db: Db,
-  workflow: string,
-  promptVersion: string | undefined,
-  limit: number,
-): Promise<Turn[]> {
-  if (limit <= 0) return [];
-  const found = await recordsIn(db)
-    .aggregate([
-      {
-        $match: {
-          workflow: workflow,
-          status: "answered",
-          ...(promptVersion === undefined ? {} : { promptVersion }),
-        },
-      },
-      { $sort: { seq: 1 } },
-      {
-        $lookup: {
-          from: Collections.ExecutionScores,
-          localField: "_id",
-          foreignField: "recordId",
-          as: "scores",
-        },
-      },
-      { $match: { scores: { $size: 0 } } },
-      { $limit: limit },
-    ])
-    .toArray();
-  return recordsOf(found);
-}
-
-/** The newest `limit` original answered records of a workflow, oldest first. */
-export const recentOriginalRecords = (db: Db, workflow: string, limit: number): Promise<Turn[]> =>
-  newest(db, { workflow: workflow, replayOf: null, status: "answered" }, limit);
-
 /** The default size of a page of `findByStatus`, as recovery reads it. */
 const STATUS_PAGE_LIMIT = 100;
 

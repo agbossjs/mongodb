@@ -1,10 +1,6 @@
+import { stepOf } from "@agboss/core/stores";
 import type { Collection } from "mongodb";
-import {
-  metadataOf,
-  stepOf,
-  StoredMetadata,
-  type CheckpointDocument,
-} from "./checkpoint-documents.js";
+import { metadataOf, StoredMetadata, type CheckpointDocument } from "./checkpoint-documents.js";
 
 /** What `serde` loads a stored value with. */
 interface Serde {

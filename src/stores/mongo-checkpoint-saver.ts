@@ -20,7 +20,6 @@ import {
   listFilterOf,
   matchesMetadata,
   metadataOf,
-  stepOf,
   StoredCheckpoint,
   StoredWrite,
   type CheckpointDocument,
@@ -31,6 +30,11 @@ import { idOf } from "./keys.js";
 import { latestDocumentOf } from "./checkpoints/latest-checkpoint.js";
 import { writeOperationsOf } from "./checkpoints/write-operations.js";
 import { nextSequence } from "./sequence.js";
+import type { DataMap } from "@agboss/core";
+import { stepOf } from "@agboss/core/stores";
+import { CHECKPOINT_DATA_MAP } from "./erasure/data-maps-trees.js";
+import { assertNotErased } from "./erasure/erasure-guard.js";
+import { erasingBy } from "./erasure/erase-by-map.js";
 
 /** `checkpoint` (a copy) with `newVersions` laid over its channel versions. */
 const withVersions = (checkpoint: Checkpoint, newVersions: ChannelVersions): Checkpoint => ({
@@ -48,8 +52,14 @@ const withVersions = (checkpoint: Checkpoint, newVersions: ChannelVersions): Che
  * `MongoPausedExecutionRepository`, a pause survives a restart and is resumed on any instance;
  * recovery continues a `running` tree from its last checkpoint.
  */
-@Injectable({ deps: [MongoConnection] })
+@Injectable({ deps: [MongoConnection], effect: "writes-db" })
 export class MongoCheckpointSaver extends BaseCheckpointSaver {
+  /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
+  static readonly dataMap: DataMap = CHECKPOINT_DATA_MAP;
+
+  /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
+  readonly eraseData = erasingBy(() => this.connection, CHECKPOINT_DATA_MAP);
+
   constructor(private readonly connection: MongoConnection) {
     super();
   }
@@ -120,17 +130,21 @@ export class MongoCheckpointSaver extends BaseCheckpointSaver {
       this.serde.dumpsTyped(metadata),
     ]);
     const _id = idOf(threadId, namespace, checkpoint.id);
-    await this.#checkpoints.replaceOne(
-      { _id },
-      {
-        ...{ tenantId, threadId, rootId, namespace, checkpointId: checkpoint.id },
-        parentCheckpointId: parentId ?? null,
-        ...{ checkpointType, checkpoint: new Binary(dumped) },
-        ...{ metadataType, metadata: new Binary(dumpedMetadata) },
-        step: stepOf(metadata),
-      },
-      { upsert: true },
-    );
+    // the erased check and the write are one transaction (#1471, D25): an erased tree takes no checkpoint
+    await this.connection.inTransaction(async ({ db, session }) => {
+      await assertNotErased(db, session, { tenantId, rootExecutionId: rootId }, "putCheckpoint");
+      await this.#checkpoints.replaceOne(
+        { _id },
+        {
+          ...{ tenantId, threadId, rootId, namespace, checkpointId: checkpoint.id },
+          parentCheckpointId: parentId ?? null,
+          ...{ checkpointType, checkpoint: new Binary(dumped) },
+          ...{ metadataType, metadata: new Binary(dumpedMetadata) },
+          step: stepOf(metadata),
+        },
+        { upsert: true, session },
+      );
+    });
     // a thread of another root names it in the config it gives back, so the next `put` and the writes
     // of the checkpoint keep the tree they belong to (`deleteThread` finds them by it, #1321d)
     const named = configOf(threadId, namespace, checkpoint.id);
@@ -152,7 +166,13 @@ export class MongoCheckpointSaver extends BaseCheckpointSaver {
       seq,
       writes,
     );
-    await this.connection.inTransaction(async ({ session }) => {
+    await this.connection.inTransaction(async ({ db, session }) => {
+      await assertNotErased(
+        db,
+        session,
+        { tenantId, rootExecutionId: rootId },
+        "putCheckpointWrites",
+      );
       await this.#writes.bulkWrite(operations, { session, ordered: true });
     });
   }

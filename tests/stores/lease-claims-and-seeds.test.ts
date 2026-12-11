@@ -190,17 +190,19 @@ describe("a take that finds the seed of a cancel made since its first look (#111
 });
 
 describe("isCancelRequested reads the marks of the tree in one read", () => {
-  it("one find of the tree's lease document, projecting the six mark fields", async () => {
+  it("one find of the tree's fence document, projecting the marks (the six and the hold's five)", async () => {
     const { connection, leases } = await leasesOf("instance-1");
     const sent = commandsOf(connection);
 
     await leases.isCancelRequested({ tenantId: TENANT, rootExecutionId: "root-1" });
 
-    const finds = sent.filter((one) => nameOf(one) === `find ${Collections.ExecutionLeases}`);
+    const finds = sent.filter((one) => nameOf(one) === `find ${Collections.TreeFences}`);
     expect(finds).toHaveLength(1);
+    expect(sent.filter((one) => nameOf(one) === `find ${Collections.ExecutionLeases}`)).toEqual([]);
     expect(finds[0]?.command.projection).toEqual({
       ...{ cancelRequestedAt: 1, stopMode: 1, isExternallyPaused: 1 },
       ...{ externalPauseReason: 1, externalPauseMode: 1, fencedThroughToken: 1 },
+      ...{ holdReason: 1, holdBuild: 1, heldAt: 1, liftAt: 1, holdEpoch: 1 },
     });
   });
 });

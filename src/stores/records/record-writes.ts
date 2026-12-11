@@ -7,8 +7,15 @@ import type {
   TurnOutcome,
 } from "@agboss/core";
 import type { ClientSession, Db } from "mongodb";
-import { assertPauseAnswerInstants, StoreError, type StatusContext } from "@agboss/core/stores";
+import {
+  ActorShape,
+  assertPauseAnswerInstants,
+  StoreError,
+  type StatusContext,
+} from "@agboss/core/stores";
+import { guardedJson } from "../actors/actor-guard.js";
 import type { MongoConnection } from "../../connection/mongodb-connection.js";
+import { mirroredStatus } from "../builds/build-mirror.js";
 import { appendRecordStatus } from "../status-log.js";
 import { threadsOf } from "./record-threads.js";
 import { z } from "zod";
@@ -21,6 +28,7 @@ import type { RecordDocument } from "./record-documents.js";
 
 const PauseAnswerText = z.object({ record: z.string(), askedAt: z.date() });
 const ThreadOf = z.object({ tenantId: z.string(), threadId: z.string() });
+const RunOf = z.object({ tenantId: z.string(), runId: z.string().nullish() });
 
 /**
  * A write to a thread's record is its activity (what a memory's `ttl` counts from, #1303), and
@@ -65,6 +73,7 @@ export async function appendRecord(
       context: write.context,
       at: now,
     });
+    await mirroredStatus(db, session, stored, stored.status);
   });
   return stored;
 }
@@ -106,12 +115,13 @@ export async function completedIn(
     .findOneAndUpdate(
       { _id: id, status: write.expected },
       { $set: { replyWith, status, stopReason, route: [...route], steps: [...steps], costUsd } },
-      { session, returnDocument: "after", projection: { tenantId: 1, threadId: 1 } },
+      { session, returnDocument: "after", projection: { tenantId: 1, threadId: 1, runId: 1 } },
     );
   if (completed === null) return false;
   const thread = ThreadOf.parse(completed);
   await touched(db, session, thread, write.now);
   await appendRecordStatus(db, session, thread, { status, context: write.context, at: write.now });
+  await mirroredStatus(db, session, RunOf.parse(completed), status);
   return true;
 }
 
@@ -123,25 +133,35 @@ export async function completedIn(
  * step key is logged too).
  */
 export async function savePauseAnswer(
-  db: Db,
+  connection: MongoConnection,
   tenantId: string,
   rootExecutionId: string,
   answer: PauseAnswerRecord,
 ): Promise<void> {
   assertPauseAnswerInstants(answer);
   const _id = idOf(tenantId, rootExecutionId, answer.step.idempotencyKey);
-  const seq = await nextSequence(db, Collections.PauseAnswers);
-  const document = {
-    _id,
-    tenantId,
-    rootExecutionId,
-    askedAt: answer.askedAt,
-    seq,
-    record: JSON.stringify(answer),
-  };
-  await db
-    .collection<typeof document>(Collections.PauseAnswers)
-    .updateOne({ _id }, { $setOnInsert: document }, { upsert: true });
+  const seq = await nextSequence(connection.db, Collections.PauseAnswers);
+  // the guard's read and the write are one transaction (#1471): an anonymisation cannot slip between them
+  await connection.inTransaction(async ({ db, session }) => {
+    const guarded = await guardedJson(
+      { db, session },
+      tenantId,
+      ActorShape.AnswerRecord,
+      JSON.stringify(answer),
+    );
+    const document = {
+      _id,
+      tenantId,
+      rootExecutionId,
+      askedAt: answer.askedAt,
+      seq,
+      record: guarded.text,
+      actorIds: [...guarded.ids],
+    };
+    await db
+      .collection<typeof document>(Collections.PauseAnswers)
+      .updateOne({ _id }, { $setOnInsert: document }, { upsert: true, session });
+  });
 }
 
 /** The stored JSON of a tree's resolved pauses, in the order asked (ties in the order kept). */
@@ -175,21 +195,28 @@ export async function pauseAnswerTextsOf(
  * `replaceOne` takes no `$` operators and would lose `seq`, hence `$set` + `$setOnInsert`.
  */
 export async function markPauseAnswerNotTaken(
-  db: Db,
+  connection: MongoConnection,
   tenantId: string,
   rootExecutionId: string,
   answer: PauseAnswerRecord,
 ): Promise<void> {
   assertPauseAnswerInstants(answer);
   const _id = idOf(tenantId, rootExecutionId, answer.step.idempotencyKey);
-  const seq = await nextSequence(db, Collections.PauseAnswers);
-  const entries = db.collection<{ _id: string }>(Collections.PauseAnswers);
-  await entries.updateOne(
-    { _id },
-    {
-      $set: { record: JSON.stringify(answer) },
-      $setOnInsert: { tenantId, rootExecutionId, askedAt: answer.askedAt, seq },
-    },
-    { upsert: true },
-  );
+  const seq = await nextSequence(connection.db, Collections.PauseAnswers);
+  await connection.inTransaction(async ({ db, session }) => {
+    const guarded = await guardedJson(
+      { db, session },
+      tenantId,
+      ActorShape.AnswerRecord,
+      JSON.stringify(answer),
+    );
+    await db.collection<{ _id: string }>(Collections.PauseAnswers).updateOne(
+      { _id },
+      {
+        $set: { record: guarded.text, actorIds: [...guarded.ids] },
+        $setOnInsert: { tenantId, rootExecutionId, askedAt: answer.askedAt, seq },
+      },
+      { upsert: true, session },
+    );
+  });
 }

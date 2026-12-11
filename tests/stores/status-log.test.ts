@@ -22,8 +22,13 @@ const THREAD = { tenantId: "default", threadId: "t-1" };
 /** A fake database whose transitions collection holds `last` as the thread's last change. */
 function recording(last: object | null = null) {
   const log: unknown[][] = [];
+  // the actor guard (#1471) writes the marker of the actor a change names and finds no anonymisation: no entry of the log
+  const guard = (name: string): boolean =>
+    name === Collections.ActorMarkers || name === Collections.ActorRewrites;
   const collection = (name: string) => ({
+    updateOne: () => Promise.resolve({}),
     findOne: (...args: unknown[]) => {
+      if (guard(name)) return Promise.resolve(null);
       log.push([name, "findOne", ...args]);
       return Promise.resolve(last);
     },
@@ -81,6 +86,8 @@ describe("appendStatus", () => {
         trigger: StatusTrigger.Pause,
         reason: "why",
         actor: "a",
+        // the actor the change names, what an anonymisation finds it by (#1471)
+        actorIds: ["a"],
         leaseToken: 3,
         at: NOW,
       },
@@ -92,12 +99,15 @@ describe("appendStatus", () => {
   it("writes no detail it was not given", async () => {
     const { db, log } = recording();
 
-    await appendStatus(db, SESSION, PAUSED, NOW);
+    const written = await appendStatus(db, SESSION, PAUSED, NOW);
 
     const document = log[1]?.[2] as object;
     expect(Object.keys(document)).not.toContain("reason");
     expect(Object.keys(document)).not.toContain("actor");
+    expect(Object.keys(document)).not.toContain("actorIds");
     expect(Object.keys(document)).not.toContain("leaseToken");
+    // nor does the change handed back name an actor, not even an undefined one
+    expect(Object.keys(written ?? {})).not.toContain("actor");
   });
 
   it("a repeat of the last status changes nothing: nothing is written", async () => {

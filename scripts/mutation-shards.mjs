@@ -24,11 +24,18 @@ export const SHARDS = {
       "src/stores/mongo-lease-marks.repository.ts",
       "src/stores/lease-documents.ts",
       "src/stores/lease-marks.ts",
-      "src/stores/lease-seed.ts",
+      "src/stores/tree-fence.ts",
+      "src/stores/hold-fields.ts",
+      "src/stores/framework-hold.ts",
+      "src/stores/mongo-hold-leases.repository.ts",
+      "src/stores/mongo-erasure-leases.repository.ts",
       "src/stores/status-log.ts",
       "src/stores/store-time.ts",
     ],
-    tests: [CONFORMANCE, "tests/stores/{lease-*,cluster-mirror,status-log}.test.ts"],
+    tests: [
+      CONFORMANCE,
+      "tests/stores/{lease-*,cluster-mirror,status-log,framework-hold*,tree-fence-faults}.test.ts",
+    ],
     contracts: ["executionLease"],
   },
   // the fence every fencing write checks in its own transaction: the lease written, the business
@@ -56,7 +63,7 @@ export const SHARDS = {
       "src/stores/outbound-calls/outbound-call-lookup.ts",
       "src/stores/outbound-call-pages.ts",
     ],
-    tests: [CONFORMANCE, "tests/stores/{fenced-effect*,outbound-call*}.test.ts"],
+    tests: [CONFORMANCE, "tests/stores/{fenced-effect*,outbound-call*,result-document*}.test.ts"],
     contracts: FENCING,
   },
   // the pause store: decisions, answers, notices and their claims (agbossjs/agboss#946), deadlines
@@ -93,7 +100,7 @@ export const SHARDS = {
   // knows of, the close that kills them, and the client it runs on
   "queue-watch": {
     mutate: ["src/stores/queue-{changes,watch,watch-cursors}.ts", "src/connection/watch-client.ts"],
-    tests: ["tests/stores/queue-watch*.test.ts"],
+    tests: ["tests/stores/queue-watch*.test.ts", "tests/connection/watch-client*.test.ts"],
   },
   // the A2A direct-message store (agbossjs/mongodb#104): one accept of a message on two instances, the
   // once-only reply by its attempt, the takeover of an expired attempt (`retakeIfExpired`: a live attempt
@@ -140,6 +147,38 @@ export const SHARDS = {
     ],
     contracts: ["executionRecord"],
   },
+  // the erasure of the lease store (agbossjs/agboss#1469, #1471): one unfinished job per selector, the runner's epoch and
+  // lease, a cancel in phase 1 only, the claim refused by a block and by `erasedAt`, the irreversible `erasedAt`, the
+  // erasure by the data map, and the guard every payload write takes in its own transaction; with the actors (the specs, their
+  // guard, the anonymisation of one actor's rows, the reach of an owner, the thread owners: agbossjs/agboss#1469, #1471)
+  erasure: {
+    mutate: ["src/stores/erasure/{erasure-*,erase-*,thread-owners}.ts", "src/stores/actors/*.ts"],
+    tests: [
+      CONFORMANCE,
+      "tests/stores/{erase,actor,claim-thread-owner,tree-fence-faults}*.test.ts",
+    ],
+    contracts: ["executionLease"],
+  },
+  // the build and snapshot store (agbossjs/agboss#1465): a rank drawn once per build under a unique index, a stamp
+  // that moves a root's latest build up only, the snapshot sweep serialised against a start by the guard documents
+  builds: {
+    mutate: ["src/stores/builds/*.ts"],
+    tests: [CONFORMANCE, "tests/stores/build-store*.test.ts"],
+    contracts: ["executionRecord"],
+  },
+  // the execution history (agbossjs/agboss#1030, #865): the save that keeps the document's own feedback,
+  // anomalies and first start, the atomic append of feedback and of one anomaly mark per code, the
+  // payload compaction that never strips a document with either (a compare-and-set on its revision), and
+  // the keyset of the filtered query
+  "execution-history": {
+    mutate: [
+      "src/stores/mongo-execution-history.repository.ts",
+      "src/stores/history/history-documents.ts",
+      "src/stores/history/history-search.ts",
+    ],
+    tests: [CONFORMANCE, "tests/stores/execution-history*.test.ts"],
+    contracts: ["executionHistory"],
+  },
   // the execution tree store (agbossjs/mongodb#105, agbossjs/agboss#105): `saveIfAbsentInTree`, one upsert with
   // `$setOnInsert`, is the only guard of every once-only key of a tree: the public `saveIfAbsent` of user code in any
   // execution (a child on any instance, no lease of the root) and the child-failure claim of passes that overlap during
@@ -170,10 +209,7 @@ export const SHARDS = {
   },
   // the `agboss-mongodb` command (agbossjs/agboss#891): its arguments, its exit codes, and the
   // passwords it never prints
-  cli: {
-    mutate: ["src/cli.ts"],
-    tests: ["tests/cli/*.test.ts"],
-  },
+  cli: { mutate: ["src/cli.ts"], tests: ["tests/cli/*.test.ts"] },
   // the connection's assembly (agbossjs/agboss#891, #1017, #1104): its client and its checks, the
   // transaction and the commit it reads, the start that is retried after a failure, the stop
   connection: {
@@ -193,6 +229,7 @@ export const SHARDS = {
     mutate: [
       "src/connection/migrate.ts",
       "src/connection/schema.ts",
+      "src/connection/schema-indexes.ts",
       "src/connection/schema-version.ts",
       "src/connection/collections.ts",
       "src/connection/live-leases.ts",

@@ -1,12 +1,18 @@
 import { PauseStatus, type PauseRecord } from "@agboss/core";
-import { assertPauseInstants, StoreError } from "@agboss/core/stores";
-import type { ClientSession, Db, UpdateFilter } from "mongodb";
+import { assertPauseInstants, sameInstant, StoreError } from "@agboss/core/stores";
+import type { UpdateFilter } from "mongodb";
 import { z } from "zod";
-import { Collections } from "../../connection/collections.js";
+
 import { pauseRecordOf } from "../framework-json.js";
-import { parsedOrUnreadable } from "../unreadable.js";
-import { DUPLICATE_KEY, hasCode, idOf } from "../keys.js";
-import { nextSequence } from "../sequence.js";
+import {
+  pollFieldsOf,
+  pollOverlayOf,
+  PollStored,
+  recordTextOf,
+  type PollDocumentFields,
+} from "./pause-poll-fields.js";
+import { parsedAs } from "../unreadable.js";
+import { idOf } from "../keys.js";
 
 /**
  * The pauses of `MongoPausedExecutionRepository` (#267 S35, #938): one document per pause, `_id`
@@ -20,7 +26,7 @@ import { nextSequence } from "../sequence.js";
  * — absent when the pause has none, never `null` — and kept as the record has them; the record
  * (`firstAskedAt`, `maxExpiresAt`, `escalationLimits`, the trail) is the one source of what is read back.
  */
-export interface PauseDocument {
+export interface PauseDocument extends PollDocumentFields {
   _id: string;
   tenantId: string;
   pauseId: string;
@@ -36,6 +42,8 @@ export interface PauseDocument {
   expiryBound: string | null;
   /** Who the pause is for (a pool: any member matches a listing's `assignee`): a multikey index; absent when nobody in particular. */
   assignees?: string[];
+  /** The ids of the actors the pause names (record, answer, assignees): a multikey index an anonymisation reads (#1471). */
+  actorIds?: string[];
   /** The reference the channel's system gave it (`by_external_ref`); absent until it has one. */
   externalRef?: string;
   /** The name of the channel that asks it (a listing's `channel`); absent when it has none. */
@@ -66,9 +74,10 @@ export const listingFieldsOf = (
 export type PauseFields = Pick<
   PauseDocument,
   "status" | "isSent" | "resolvedAt" | "expiresAt" | "remindAt" | "expiryBound" | "closing"
-> & { reassignedTo: string | null };
+> &
+  PollDocumentFields & { reassignedTo: string | null };
 
-const Stored = z.object({
+const Stored = PollStored.extend({
   status: z.enum(PauseStatus),
   isSent: z.boolean(),
   record: z.string(),
@@ -111,16 +120,15 @@ export function pauseOfDocument(found: unknown): PauseRecord {
       fields: parsed.error.issues.map((issue) => String(issue.path[0])).join(", "),
     });
   const stored = parsed.data;
-  const closing =
-    stored.closing === null ? {} : Fields.parse(parsedOrUnreadable("pause", stored.closing, ids));
-  const created = Fields.parse(parsedOrUnreadable("pause", stored.record, ids));
+  const closing = stored.closing === null ? {} : parsedAs("pause", stored.closing, ids, Fields);
+  const created = parsedAs("pause", stored.record, ids, Fields);
   const record: Record<string, unknown> = {
     ...created,
     ...closing,
     status: stored.status,
     isSent: stored.isSent,
   };
-  for (const [key, value] of deadlinesOf(stored)) {
+  for (const [key, value] of [...deadlinesOf(stored), ...pollOverlayOf(stored)]) {
     if (value === null) Reflect.deleteProperty(record, key);
     else if (value !== undefined) record[key] = value;
   }
@@ -165,6 +173,7 @@ export function fieldsOf(pause: PauseRecord): PauseFields {
     expiryBound: pause.expiryBound ?? null,
     closing: closingOf(pause),
     reassignedTo: pause.reassignedTo ?? null,
+    ...pollFieldsOf(pause),
   };
 }
 
@@ -182,7 +191,9 @@ export function writtenFieldsOf(
   const isRecordChanged =
     after.trail !== before.trail ||
     after.assignees !== before.assignees ||
-    after.externalRef !== before.externalRef;
+    after.externalRef !== before.externalRef ||
+    // a hold's lift moves the total wait (#1458)
+    !sameInstant(after.maxExpiresAt, before.maxExpiresAt);
   if (!isRecordChanged) return { $set: fieldsOf(after) };
   const { assignees, externalRef } = listingFieldsOf(after);
   // an empty `$unset` is an error before MongoDB 5.0: named only when there is a field to remove
@@ -193,64 +204,10 @@ export function writtenFieldsOf(
   return {
     $set: {
       ...fieldsOf(after),
-      record: JSON.stringify(after),
+      record: recordTextOf(after),
       ...(assignees === undefined ? {} : { assignees }),
       ...(externalRef === undefined ? {} : { externalRef }),
     },
     ...(Object.keys(unset).length === 0 ? {} : { $unset: unset }),
   };
-}
-
-/** `pause` inserted as a new document of the pauses (#946: a reassignment's replacement), in `session`. */
-export async function insertPause(
-  db: Db,
-  session: ClientSession,
-  pause: PauseRecord,
-): Promise<void> {
-  // before the sequence is drawn: a refused pause leaves no trace, not even a gap in the numbers
-  assertPauseInstants(pause);
-  const document: PauseDocument = {
-    _id: pauseIdOf(pause.tenantId, pause.pauseId),
-    tenantId: pause.tenantId,
-    rootExecutionId: pause.rootExecutionId,
-    stepKey: pause.stepKey,
-    pauseId: pause.pauseId,
-    seq: await nextSequence(db, Collections.Pauses),
-    target: pause.target,
-    record: JSON.stringify(pause),
-    ...fieldsOf(pause),
-    ...listingFieldsOf(pause),
-    ...(pause.reassignedFrom === undefined
-      ? {}
-      : { reassignedFrom: pause.reassignedFrom, askedAt: pause.askedAt }),
-  };
-  await db.collection<PauseDocument>(Collections.Pauses).insertOne(document, { session });
-}
-
-/** The pause of the step in its tenant's tree when one exists, else `pause` saved — one upsert, then a read. */
-export async function findOrCreatePause(db: Db, pause: PauseRecord): Promise<PauseRecord> {
-  assertPauseInstants(pause);
-  const pauses = db.collection<PauseDocument>(Collections.Pauses);
-  const step = {
-    tenantId: pause.tenantId,
-    rootExecutionId: pause.rootExecutionId,
-    stepKey: pause.stepKey,
-  };
-  const document: PauseDocument = {
-    _id: pauseIdOf(pause.tenantId, pause.pauseId),
-    ...step,
-    pauseId: pause.pauseId,
-    seq: await nextSequence(db, Collections.Pauses),
-    target: pause.target,
-    record: JSON.stringify(pause),
-    ...fieldsOf(pause),
-    ...listingFieldsOf(pause),
-  };
-  try {
-    await pauses.updateOne(step, { $setOnInsert: document }, { upsert: true });
-  } catch (error) {
-    // another instance made the step's pause at the same time: it is the one read below
-    if (!hasCode(error, DUPLICATE_KEY)) throw error;
-  }
-  return pauseOfDocument(await pauses.findOne(step));
 }

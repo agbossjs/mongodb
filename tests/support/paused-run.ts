@@ -47,7 +47,7 @@ export const pausedRunOf = (threadId = "thread-1", runId = "run-1"): PausedExecu
   budgetUsd: Number.POSITIVE_INFINITY,
   path: ["start", "clerk"],
   cost: NO_COST,
-  data: { scope: {}, outdatedValues: [], lastError: null },
+  data: { scope: {}, outdatedValues: [], retrievals: [], lastError: null },
   pending: [],
 });
 

@@ -19,17 +19,23 @@ import { A2ATaskRecord } from '@agboss/core/stores';
 import { A2ATaskRepository } from '@agboss/core/stores';
 import { A2ATaskSave } from '@agboss/core/stores';
 import { A2ATaskStatus } from '@agboss/core/stores';
+import { ActorAnonymisation } from '@agboss/core';
+import { ActorKeyring } from '@agboss/core';
+import type { ActorOpenPause } from '@agboss/core';
+import { ActorRewriteRecord } from '@agboss/core';
 import { AGBossError } from '@agboss/core';
 import { ApplicationContext } from '@agboss/core';
 import { BaseCheckpointSaver } from '@langchain/langgraph-checkpoint';
 import { BudgetAccount } from '@agboss/core';
 import { BudgetLimit } from '@agboss/core';
 import { BudgetUsage } from '@agboss/core';
+import { BuildStore } from '@agboss/core';
 import { ChannelVersions } from '@langchain/langgraph-checkpoint';
 import { Checkpoint } from '@langchain/langgraph-checkpoint';
 import { CheckpointListOptions } from '@langchain/langgraph-checkpoint';
 import { CheckpointMetadata } from '@langchain/langgraph-checkpoint';
 import { CheckpointTuple } from '@langchain/langgraph-checkpoint';
+import { ChildClaimEligibility } from '@agboss/core';
 import { ChildExecutionEnd } from '@agboss/core';
 import { ChildExecutionQueueCounts } from '@agboss/core';
 import { ChildExecutionQueueRepository } from '@agboss/core';
@@ -39,21 +45,29 @@ import { Clock } from '@agboss/core';
 import { ClusterLeaseMirror } from '@agboss/core/stores';
 import { ClusterLeaseSync } from '@agboss/core/stores';
 import type { Collection } from 'mongodb';
-import { ConfigSnapshot } from '@agboss/core';
 import { CostCounter } from '@agboss/core';
 import { CostLedgerRepository } from '@agboss/core';
 import { DatabaseDriver } from '@agboss/core/stores';
+import { DataMap } from '@agboss/core';
 import { Db } from 'mongodb';
 import { DriverTimeouts } from '@agboss/core/stores';
 import { EffectKey } from '@agboss/core/stores';
 import { EndedTree } from '@agboss/core/stores';
 import { EndedTree as EndedTree_2 } from '@agboss/core';
 import type { EnvRef } from '@agboss/core';
+import { ErasureCancelOutcome } from '@agboss/core';
+import { ErasureJob } from '@agboss/core';
+import { ErasureOpen } from '@agboss/core';
+import { ErasureScope } from '@agboss/core';
+import { ErasureStatus } from '@agboss/core';
+import { ErasureTarget } from '@agboss/core';
+import { ExecutionAnomalyMark } from '@agboss/core';
 import { ExecutionAuditEventRecord } from '@agboss/core';
 import { ExecutionAuditLogRepository } from '@agboss/core';
-import type { ExecutionHistoryQuery } from '@agboss/core/stores';
+import { ExecutionFeedbackEntry } from '@agboss/core';
 import { ExecutionHistoryRecord } from '@agboss/core';
 import { ExecutionHistoryRepository } from '@agboss/core';
+import { ExecutionHistorySearch } from '@agboss/core/stores';
 import { ExecutionIdentity } from '@agboss/core';
 import { ExecutionLease } from '@agboss/core';
 import { ExecutionLeaseRepository } from '@agboss/core';
@@ -67,6 +81,11 @@ import { ExecutionTreeValue } from '@agboss/core';
 import { FencedEffectRepository } from '@agboss/core';
 import { FencedEffectWork } from '@agboss/core';
 import type { Filter } from 'mongodb';
+import type { FrameworkHold } from '@agboss/core';
+import type { FrameworkHoldRequest } from '@agboss/core';
+import type { HeldTreePage } from '@agboss/core';
+import type { HeldTreeQuery } from '@agboss/core';
+import { HoldShift } from '@agboss/core/stores';
 import { IdempotencyRunOutcome } from '@agboss/core';
 import { IdGenerator } from '@agboss/core';
 import { InterruptMode } from '@agboss/core';
@@ -122,12 +141,14 @@ import { PauseTransition } from '@agboss/core/stores';
 import { PauseUntakenResolution } from '@agboss/core/stores';
 import { PendingWrite } from '@langchain/langgraph-checkpoint';
 import { PlannedNotice } from '@agboss/core/stores';
+import { PollSchedule } from '@agboss/core/stores';
 import { QueuedChildExecution } from '@agboss/core';
 import { RateLimitLease } from '@agboss/core';
 import { RateLimitRepository } from '@agboss/core';
 import { ResolvedSettings } from '@agboss/core/stores';
 import type { RunnableConfig } from '@langchain/core/runnables';
 import { SchemaSetup } from '@agboss/core/stores';
+import { ScopedTreePage } from '@agboss/core';
 import type { SecretRef } from '@agboss/core';
 import { SetAsideMailbox } from '@agboss/core/stores';
 import { StatusContext } from '@agboss/core/stores';
@@ -137,14 +158,13 @@ import { StorageMigrationOptions } from '@agboss/core/stores';
 import { StoreClock } from '@agboss/core';
 import { StoreDescriptor } from '@agboss/core';
 import { StoreDescriptor as StoreDescriptor_2 } from '@agboss/core/stores';
+import { StoreErasure } from '@agboss/core';
 import { Summary } from '@agboss/core';
-import type { TenantExecutionHistoryQuery } from '@agboss/core/stores';
 import { ThreadStatusTransition } from '@agboss/core';
 import { TransactionOptions } from 'mongodb';
 import { TreeMarks } from '@agboss/core';
 import { Turn } from '@agboss/core';
 import { TurnOutcome } from '@agboss/core';
-import { VersionScore } from '@agboss/core';
 
 // @public
 export type CollectionName = (typeof Collections)[keyof typeof Collections];
@@ -153,6 +173,12 @@ export type CollectionName = (typeof Collections)[keyof typeof Collections];
 export const Collections: {
     readonly SchemaVersion: "agboss_schema";
     readonly ExecutionLeases: "agboss_execution_leases";
+    readonly TreeFences: "agboss_tree_fences";
+    readonly ErasureJobs: "agboss_erasure_jobs";
+    readonly ErasureBlocks: "agboss_erasure_blocks";
+    readonly ActorRewrites: "agboss_actor_rewrites";
+    readonly ThreadOwners: "agboss_thread_owners";
+    readonly ActorMarkers: "agboss_actor_markers";
     readonly ExecutionIds: "agboss_execution_ids";
     readonly FencedEffectMarks: "agboss_fenced_effect_marks";
     readonly FencedEffectResults: "agboss_fenced_effect_results";
@@ -161,8 +187,11 @@ export const Collections: {
     readonly ExecutionAuditLog: "agboss_execution_lease_events";
     readonly Threads: "agboss_threads";
     readonly ExecutionRecords: "agboss_execution_records";
-    readonly ExecutionScores: "agboss_execution_scores";
-    readonly ConfigVersions: "agboss_config_versions";
+    readonly Snapshots: "agboss_snapshots";
+    readonly Builds: "agboss_builds";
+    readonly BuildInstances: "agboss_build_instances";
+    readonly ExecutionBuilds: "agboss_execution_builds";
+    readonly BuildGuards: "agboss_build_guards";
     readonly ExecutionSummaries: "agboss_execution_summaries";
     readonly PauseAnswers: "agboss_pause_answers";
     readonly ExecutionTreeKeys: "agboss_execution_tree_keys";
@@ -195,23 +224,16 @@ export const DEFAULT_WATCH_LIVENESS_SECONDS = 10;
 
 // @public
 export interface LeaseDocument {
-    cancelRequestedAt?: Date;
     checkedAt?: Date;
     // (undocumented)
     expiresAt: Date;
-    // (undocumented)
-    externalPauseMode?: "after-step" | "immediate";
-    // (undocumented)
-    externalPauseReason?: string;
     fenceChecks?: number;
-    fencedThroughToken?: number;
     // (undocumented)
     finished: boolean;
     // (undocumented)
     holderInstanceId: string;
     // (undocumented)
     _id: string;
-    isExternallyPaused?: boolean;
     leaseEpoch?: number;
     previousHolder?: string | null;
     // (undocumented)
@@ -220,9 +242,6 @@ export interface LeaseDocument {
     released: boolean;
     // (undocumented)
     rootExecutionId: string;
-    // (undocumented)
-    stopMode?: "after-step" | "immediate";
-    stopRequestedAt?: Date;
     // (undocumented)
     superseded: boolean;
     // (undocumented)
@@ -253,9 +272,11 @@ export class MongoA2ADirectMessageRepository extends A2ADirectMessageRepository 
     constructor(connection: MongoConnection);
     // (undocumented)
     completeIfInFlight(key: A2ADirectMessageKey, attemptId: string, reply: A2ADirectMessageReply, completedAt: Date): Promise<A2ADirectMessageRecord | undefined>;
+    static readonly dataMap: DataMap;
     deleteExpired(cutoffsByEndpoint: ReadonlyMap<string, Date>, limit: number): Promise<number>;
     // (undocumented)
     deleteIfInFlight(key: A2ADirectMessageKey, attemptId: string): Promise<boolean>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findAllInFlightByExpiresAtBefore(now: Date, limit: number): Promise<readonly A2ADirectMessageRecord[]>;
     // (undocumented)
@@ -275,7 +296,9 @@ export class MongoA2ATaskRepository extends A2ATaskRepository {
     constructor(connection: MongoConnection);
     // (undocumented)
     compareAndSetStatus(key: A2ATaskKey, expectedVersion: number, status: A2ATaskStatus, statusAt: Date): Promise<A2ATaskRecord | undefined>;
+    static readonly dataMap: DataMap;
     deleteExpired(cutoffsByEndpoint: ReadonlyMap<string, Date>): Promise<number>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findById(key: A2ATaskKey): Promise<A2ATaskRecord | undefined>;
     // (undocumented)
@@ -305,7 +328,9 @@ export interface MongoAppliedMigrationReport {
 // @public
 export class MongoCheckpointSaver extends BaseCheckpointSaver {
     constructor(connection: MongoConnection);
+    static readonly dataMap: DataMap;
     deleteThread(rootExecutionId: string): Promise<void>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     getTuple(config: RunnableConfig): Promise<CheckpointTuple | undefined>;
     latestByStep(config: RunnableConfig): Promise<CheckpointTuple | undefined>;
@@ -321,17 +346,19 @@ export class MongoCheckpointSaver extends BaseCheckpointSaver {
 export class MongoChildExecutionQueueRepository extends ChildExecutionQueueRepository {
     constructor(connection: MongoConnection, clock: Clock, applicationContext: ApplicationContext, logger: Logger);
     // (undocumented)
-    claimFirstByStatusQueuedOrderByDepthDesc(): Promise<QueuedChildExecution | undefined>;
-    claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
+    claimFirstByStatusQueuedOrderByDepthDesc(eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
+    claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string, eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
     // (undocumented)
     completeByTenantIdAndExecutionId(tenantId: string, executionId: string, end: ChildExecutionEnd): Promise<boolean>;
     // (undocumented)
     countByStatus(): Promise<ChildExecutionQueueCounts>;
+    static readonly dataMap: DataMap;
     // (undocumented)
     deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
-    findQueuedIsolatedWorkerChildren(limit: number): Promise<readonly QueuedChildExecution[]>;
+    findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility): Promise<readonly QueuedChildExecution[]>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -388,8 +415,10 @@ export interface MongoConnectionSettings {
 // @public
 export class MongoCostLedgerRepository extends CostLedgerRepository {
     constructor(connection: MongoConnection);
+    static readonly dataMap: DataMap;
     // (undocumented)
     deleteByMadeAtBefore(cutoff: Date): Promise<void>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findLimitByAccount(account: BudgetAccount): Promise<BudgetLimit | undefined>;
     // (undocumented)
@@ -477,9 +506,44 @@ export interface MongoDurabilityErrorOptions {
 }
 
 // @public
+export abstract class MongoErasureLeases extends MongoHoldLeases {
+    // (undocumented)
+    actorRewriteOf(tenantId: string, lookupHashes: readonly string[]): Promise<ActorRewriteRecord | undefined>;
+    // (undocumented)
+    cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
+    // (undocumented)
+    claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
+    // (undocumented)
+    erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
+    // (undocumented)
+    finishErasure(job: ErasureJob, report: string): Promise<boolean>;
+    // (undocumented)
+    markErased(tree: ExecutionTree_2 & {
+        readonly ownerId?: string | undefined;
+        readonly threadId?: string | undefined;
+    }): Promise<boolean>;
+    // (undocumented)
+    openErasure(request: ErasureOpen): Promise<ErasureJob>;
+    // (undocumented)
+    saveErasureState(job: ErasureJob, next: {
+        readonly status: ErasureStatus;
+        readonly state: string;
+    }, duration: Milliseconds): Promise<boolean>;
+    // (undocumented)
+    treesOfScope(scope: ErasureScope, page: {
+        readonly after?: string | undefined;
+        readonly limit: number;
+    }): Promise<ScopedTreePage>;
+    // (undocumented)
+    unfinishedErasures(limit: number): Promise<readonly ErasureJob[]>;
+}
+
+// @public
 export class MongoExecutionAuditLogRepository extends ExecutionAuditLogRepository {
     constructor(connection: MongoConnection);
+    static readonly dataMap: DataMap;
     deleteExpired(cutoff: Date, isEnded: EndedTree_2): Promise<number>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findAllByTenantIdAndRootExecutionIdOrderByOccurredAt(tenantId: string, rootExecutionId: string): Promise<readonly ExecutionAuditEventRecord[]>;
     // (undocumented)
@@ -491,29 +555,42 @@ export class MongoExecutionAuditLogRepository extends ExecutionAuditLogRepositor
 // @public
 export class MongoExecutionHistoryRepository extends ExecutionHistoryRepository {
     constructor(connection: MongoConnection);
+    // (undocumented)
+    readonly anonymiseActor: (request: ActorAnonymisation) => Promise<Readonly<Record<string, number>>>;
+    // (undocumented)
+    appendFeedback(tenantId: string, executionId: string, entry: ExecutionFeedbackEntry): Promise<boolean>;
+    readonly bindActorKeyring: (keyring: ActorKeyring | undefined) => void;
+    // (undocumented)
+    compactPayloadsBefore(cutoff: Date, limit?: number): Promise<number>;
+    static readonly dataMap: DataMap;
     deleteExpired(cutoff: Date): Promise<number>;
     // (undocumented)
+    deleteRunning(tenantId: string, executionId: string): Promise<boolean>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
+    // (undocumented)
     findAllByExecutionId(executionId: string): Promise<ExecutionHistoryRecord[]>;
-    // (undocumented)
-    findAllByStartedAtBetween(query: ExecutionHistoryQuery): Promise<Page<ExecutionHistoryRecord>>;
-    // (undocumented)
-    findAllByTenantIdAndStartedAtBetween(query: TenantExecutionHistoryQuery): Promise<Page<ExecutionHistoryRecord>>;
     // (undocumented)
     findAllByTenantIdAndThreadId(tenantId: string, threadId: string): Promise<ExecutionHistoryRecord[]>;
     // (undocumented)
     findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<ExecutionHistoryRecord | undefined>;
     // (undocumented)
+    markAnomaly(tenantId: string, executionId: string, mark: ExecutionAnomalyMark): Promise<boolean>;
+    // (undocumented)
     ping(): Promise<void>;
+    // (undocumented)
+    query(search: ExecutionHistorySearch): Promise<Page<ExecutionHistoryRecord>>;
     // (undocumented)
     save(record: ExecutionHistoryRecord): Promise<void>;
 }
 
 // @public
-export class MongoExecutionLeaseRepository extends MongoLeaseMarks {
+export class MongoExecutionLeaseRepository extends MongoErasureLeases {
     // (undocumented)
     acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
     // (undocumented)
     claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
+    static readonly dataMap: DataMap;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -534,25 +611,26 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
     constructor(connection: MongoConnection, clock: Clock, applicationContext: ApplicationContext, idGenerator: IdGenerator);
     // (undocumented)
     addSummary(summary: NewSummary): Promise<Summary>;
+    readonly anonymiseActor: (request: ActorAnonymisation) => Promise<Readonly<Record<string, number>>>;
     // (undocumented)
     append(record: NewTurn, context?: StatusContext): Promise<Turn>;
     // (undocumented)
     before(tenantId: string, threadId: string, turnId: string, limit: number): Promise<Turn[]>;
+    readonly bindActorKeyring: (keyring: ActorKeyring | undefined) => void;
+    readonly builds: BuildStore;
     // (undocumented)
     byIds(ids: readonly string[]): Promise<Turn[]>;
-    // (undocumented)
-    byVersion(workflow: string, promptVersion: string, limit: number): Promise<Turn[]>;
     // (undocumented)
     complete(id: string, outcome: TurnOutcome, context?: StatusContext): Promise<void>;
     // (undocumented)
     completeIfStatus(id: string, expected: ExecutionRecordStatus, outcome: TurnOutcome, context?: StatusContext): Promise<boolean>;
     // (undocumented)
     completeUnlessInterrupted(id: string, outcome: TurnOutcome, context?: StatusContext): Promise<boolean>;
-    // (undocumented)
-    configSnapshots(workflow: string, version: string): Promise<ConfigSnapshot[]>;
     createThread(thread: NewThread): Promise<string>;
+    static readonly dataMap: DataMap;
     // (undocumented)
     deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findByStatus(query: ExecutionRecordStatusQuery): Promise<Page<Turn>>;
     // (undocumented)
@@ -570,23 +648,11 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
     // (undocumented)
     markPauseAnswerNotTaken(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
     // (undocumented)
-    meanScore(recordIds: readonly string[]): Promise<number | null>;
-    // (undocumented)
     ping(): Promise<void>;
-    // (undocumented)
-    recentOriginals(workflow: string, limit: number): Promise<Turn[]>;
-    // (undocumented)
-    rememberConfig(workflow: string, version: string, hash: string, snapshot: string): Promise<{
-        readonly drift: boolean;
-    }>;
     // (undocumented)
     savePauseAnswer(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
     // (undocumented)
-    saveScore(recordId: string, judge: string, score: number): Promise<void>;
-    // (undocumented)
     statusHistory(tenantId: string, threadId: string): Promise<readonly ThreadStatusTransition[]>;
-    // (undocumented)
-    summary(workflow: string): Promise<VersionScore[]>;
     // (undocumented)
     summaryCount(tenantId: string, threadId: string, memory: string): Promise<number>;
     // (undocumented)
@@ -598,15 +664,15 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
     turnNumber(tenantId: string, threadId: string, turnId: string): Promise<number>;
     // (undocumented)
     uncovered(tenantId: string, threadId: string, memory: string): Promise<Turn[]>;
-    // (undocumented)
-    unscored(workflow: string, promptVersion: string | undefined, limit: number): Promise<Turn[]>;
 }
 
 // @public
 export class MongoExecutionTreeRepository extends ExecutionTreeRepository {
     constructor(connection: MongoConnection);
+    static readonly dataMap: DataMap;
     // (undocumented)
     deleteAllInTree(tree: ExecutionTree): Promise<void>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findByIdInTree(tree: ExecutionTree, key: string): Promise<ExecutionTreeValue | undefined>;
     // (undocumented)
@@ -618,12 +684,26 @@ export class MongoExecutionTreeRepository extends ExecutionTreeRepository {
 // @public
 export class MongoFencedEffectRepository extends FencedEffectRepository {
     constructor(connection: MongoConnection, clock: StoreClock);
+    static readonly dataMap: DataMap;
     deleteExpired(now: Date): Promise<number>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
     protected runInTransaction<TResult>(key: EffectKey, work: FencedEffectWork<TResult>): Promise<IdempotencyRunOutcome<TResult>>;
     static readonly store: StoreDescriptor;
+}
+
+// @public
+export abstract class MongoHoldLeases extends MongoLeaseMarks {
+    // (undocumented)
+    clearFrameworkHold(tree: ExecutionTree_2, transition?: NewStatusTransition): Promise<void>;
+    // (undocumented)
+    latchHoldLift(tree: ExecutionTree_2): Promise<FrameworkHold | undefined>;
+    // (undocumented)
+    listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
+    // (undocumented)
+    raiseFrameworkHold(tree: ExecutionTree_2, request: FrameworkHoldRequest, transition?: NewStatusTransition): Promise<FrameworkHold>;
 }
 
 // @public
@@ -704,8 +784,10 @@ export interface MongoLiveLeasesErrorOptions {
 // @public
 export class MongoMeshRequestRepository extends MeshRequestRepository {
     constructor(connection: MongoConnection);
+    static readonly dataMap: DataMap;
     deleteByKey(key: MeshRequestKey, attemptId: string): Promise<boolean>;
     deleteExpired(now: Date): Promise<number>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findByKey(key: MeshRequestKey): Promise<MeshRequestRecord | undefined>;
     // (undocumented)
@@ -725,7 +807,9 @@ export interface MongoMigrationReport {
 // @public
 export class MongoOutboundCallRepository extends OutboundCallRepository {
     constructor(connection: MongoConnection, clock: StoreClock);
+    static readonly dataMap: DataMap;
     deleteExpired(now: Date): Promise<number>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<readonly OutboundCallRecord[]>;
     findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>>;
@@ -770,16 +854,22 @@ export abstract class MongoPauseBase extends PausedExecutionRepository {
 }
 
 // @public
-export class MongoPausedExecutionRepository extends MongoPauseTransitions {
+export class MongoPausedExecutionRepository extends MongoPausePolls {
     // (undocumented)
     ackNotice(claim: PauseNoticeClaim, at: Date): Promise<PauseNoticeClaim | undefined>;
+    readonly anonymiseActor: (request: ActorAnonymisation) => Promise<Readonly<Record<string, number>>>;
+    readonly bindActorKeyring: (keyring: ActorKeyring | undefined) => void;
     // (undocumented)
     claimNoticesDue(at: Date, limit: number, claimFor: Milliseconds, recipients: readonly string[]): Promise<readonly PauseNoticeClaim[]>;
     // (undocumented)
     countNotices(): Promise<PauseNoticeCounts>;
+    static readonly dataMap: DataMap;
     deleteByResolvedAtBefore(cutoff: Date): Promise<void>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findClosedByResolvedAtBefore(cutoff: Date, limit: number, after?: string): Promise<PausePage>;
+    // (undocumented)
+    findDuePolls(at: Date, limit: number, after?: PauseScanAfter): Promise<readonly PauseRecord[]>;
     // (undocumented)
     findOpenAfter(after: string | undefined, limit: number): Promise<PausePage>;
     // (undocumented)
@@ -791,6 +881,7 @@ export class MongoPausedExecutionRepository extends MongoPauseTransitions {
     findPendingByRemindAtBefore(at: Date, limit: number, after?: PauseScanAfter): Promise<readonly PauseRecord[]>;
     // (undocumented)
     findPendingUnsentReassignedBefore(cutoff: Date, limit: number, after?: PauseScanAfter): Promise<readonly PauseRecord[]>;
+    openPausesOf(tenantId: string, actorId: string): Promise<readonly ActorOpenPause[]>;
     // (undocumented)
     renewNotice(claim: PauseNoticeClaim, at: Date, claimFor: Milliseconds): Promise<PauseNoticeClaim | undefined>;
     // (undocumented)
@@ -799,6 +890,15 @@ export class MongoPausedExecutionRepository extends MongoPauseTransitions {
     setAsideNotices(claim: PauseNoticeClaim, at: Date, problem: string): Promise<boolean>;
     // (undocumented)
     setAsideStaleNoticesBefore(writtenBefore: Date, at: Date, problem: string, limit: number): Promise<readonly SetAsideMailbox[]>;
+}
+
+// @public
+export abstract class MongoPausePolls extends MongoPauseTransitions {
+    claimPoll(tenantId: string, pauseId: string, now: Date, claimUntil: Date, claimToken: string): Promise<PauseRecord | undefined>;
+    releasePoll(tenantId: string, pauseId: string, claimToken: string): Promise<boolean>;
+    reschedulePoll(tenantId: string, pauseId: string, claimToken: string, schedule: PollSchedule): Promise<boolean>;
+    resolveOnPollByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, claimToken: string): Promise<PauseRecord | undefined>;
+    shiftForHoldByTenantIdAndPauseId(tenantId: string, pauseId: string, shift: HoldShift): Promise<PauseRecord | undefined>;
 }
 
 // @public
@@ -819,7 +919,7 @@ export abstract class MongoPauseTransitions extends MongoPauseBase {
     findByTenantIdAndRootExecutionIdAndStepKey(tenantId: string, rootExecutionId: string, stepKey: string): Promise<PauseRecord | undefined>;
     // (undocumented)
     findOrCreateByStepKey(pause: PauseRecord): Promise<PauseRecord>;
-    markSentByTenantIdAndPauseId(tenantId: string, pauseId: string, recipients: PauseRecipients, externalRef?: string): Promise<boolean>;
+    markSentByTenantIdAndPauseId(tenantId: string, pauseId: string, recipients: PauseRecipients, externalRef?: string, nextPollAt?: Date): Promise<boolean>;
     // (undocumented)
     markTakenByTenantIdAndPauseId(tenantId: string, pauseId: string): Promise<void>;
     noticeOnceByTenantIdAndPauseId(tenantId: string, pauseId: string, kind: PauseNoticeKind, facts: PauseNoticeFacts, at: Date, recipients: PauseRecipients): Promise<boolean>;
@@ -840,6 +940,8 @@ export class MongoRateLimitRepository extends RateLimitRepository {
     addToWindow(key: string, amount: number, window: Milliseconds, limit?: number): Promise<number | undefined>;
     // (undocumented)
     clearWindow(key: string): Promise<void>;
+    static readonly dataMap: DataMap;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     pausedUntil(key: string): Promise<Date | undefined>;
     // (undocumented)
@@ -851,6 +953,26 @@ export class MongoRateLimitRepository extends RateLimitRepository {
     // (undocumented)
     renew(rateLimitLease: RateLimitLease, lease: Milliseconds): Promise<boolean>;
 }
+
+// @public
+export class MongoSchemaIncompatibleError extends AGBossError {
+    constructor(options: MongoSchemaIncompatibleErrorOptions);
+    // (undocumented)
+    static readonly code: "mongodb.schema-incompatible";
+    // (undocumented)
+    readonly code: typeof MongoSchemaIncompatibleError.code;
+    readonly expected: string;
+    readonly found: string;
+    // (undocumented)
+    name: string;
+}
+
+// @public
+export type MongoSchemaIncompatibleErrorOptions = Readonly<{
+    found: string;
+    expected: string;
+    cause?: unknown;
+}>;
 
 // @public
 export class MongoSchemaMissingError extends AGBossError {
@@ -937,7 +1059,8 @@ export enum MongoTransactionReadConcern {
 }
 
 // @public
-export interface PauseDocument {
+export interface PauseDocument extends PollDocumentFields {
+    actorIds?: string[];
     // (undocumented)
     askedAt?: Date;
     assignees?: string[];
@@ -981,13 +1104,38 @@ export interface PauseGuards {
     // (undocumented)
     changeable(at: Date, previous: Date | undefined): Filter<PauseDocument>;
     // (undocumented)
+    claimedAndOpen(token: string, at: Date): Filter<PauseDocument>;
+    // (undocumented)
+    claimedBy(token: string): Filter<PauseDocument>;
+    // (undocumented)
     due(at: Date): Filter<PauseDocument>;
     // (undocumented)
     inStatus(status: PauseStatus): Filter<PauseDocument>;
     // (undocumented)
     open(at: Date): Filter<PauseDocument>;
     // (undocumented)
+    pollDue(at: Date): Filter<PauseDocument>;
+    // (undocumented)
     remindable(at: Date): Filter<PauseDocument>;
+    // (undocumented)
+    unshiftedFor(epoch: number): Filter<PauseDocument>;
+}
+
+// @public
+export interface PollDocumentFields {
+    // (undocumented)
+    lastPolledAt: Date | null;
+    // (undocumented)
+    nextPollAt: Date | null;
+    // (undocumented)
+    pollAttempts: number | null;
+    // (undocumented)
+    pollClaimedUntil: Date | null;
+    // (undocumented)
+    pollClaimToken: string | null;
+    // (undocumented)
+    pollConsecutiveFailures: number | null;
+    shiftedHoldEpoch: number | null;
 }
 
 // @public
@@ -1038,6 +1186,9 @@ export { SchemaSetup }
 // src/errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/errors.ts - (ae-undocumented) Missing documentation for "name".
+// src/schema-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/schema-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/schema-errors.ts - (ae-undocumented) Missing documentation for "name".
 // src/stores/lease-documents.ts - (ae-undocumented) Missing documentation for "_id".
 // src/stores/lease-documents.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/stores/lease-documents.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
@@ -1049,9 +1200,6 @@ export { SchemaSetup }
 // src/stores/lease-documents.ts - (ae-undocumented) Missing documentation for "superseded".
 // src/stores/lease-documents.ts - (ae-undocumented) Missing documentation for "finished".
 // src/stores/lease-documents.ts - (ae-undocumented) Missing documentation for "previousToken".
-// src/stores/lease-documents.ts - (ae-undocumented) Missing documentation for "stopMode".
-// src/stores/lease-documents.ts - (ae-undocumented) Missing documentation for "externalPauseReason".
-// src/stores/lease-documents.ts - (ae-undocumented) Missing documentation for "externalPauseMode".
 // src/stores/mongo-a2a-direct-message.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/stores/mongo-a2a-direct-message.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/stores/mongo-a2a-direct-message.repository.ts - (ae-undocumented) Missing documentation for "saveIfAbsent".
@@ -1084,16 +1232,30 @@ export { SchemaSetup }
 // src/stores/mongo-cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "saveAll".
 // src/stores/mongo-cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "deleteByMadeAtBefore".
 // src/stores/mongo-cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "findLimitByAccount".
+// src/stores/mongo-erasure-leases.repository.ts - (ae-undocumented) Missing documentation for "openErasure".
+// src/stores/mongo-erasure-leases.repository.ts - (ae-undocumented) Missing documentation for "actorRewriteOf".
+// src/stores/mongo-erasure-leases.repository.ts - (ae-undocumented) Missing documentation for "erasureJobOf".
+// src/stores/mongo-erasure-leases.repository.ts - (ae-undocumented) Missing documentation for "unfinishedErasures".
+// src/stores/mongo-erasure-leases.repository.ts - (ae-undocumented) Missing documentation for "claimErasure".
+// src/stores/mongo-erasure-leases.repository.ts - (ae-undocumented) Missing documentation for "saveErasureState".
+// src/stores/mongo-erasure-leases.repository.ts - (ae-undocumented) Missing documentation for "finishErasure".
+// src/stores/mongo-erasure-leases.repository.ts - (ae-undocumented) Missing documentation for "cancelErasure".
+// src/stores/mongo-erasure-leases.repository.ts - (ae-undocumented) Missing documentation for "treesOfScope".
+// src/stores/mongo-erasure-leases.repository.ts - (ae-undocumented) Missing documentation for "markErased".
 // src/stores/mongo-execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/stores/mongo-execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "save".
 // src/stores/mongo-execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "findAllByTenantIdAndRootExecutionIdOrderByOccurredAt".
+// src/stores/mongo-execution-history.repository.ts - (ae-undocumented) Missing documentation for "anonymiseActor".
 // src/stores/mongo-execution-history.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/stores/mongo-execution-history.repository.ts - (ae-undocumented) Missing documentation for "save".
+// src/stores/mongo-execution-history.repository.ts - (ae-undocumented) Missing documentation for "appendFeedback".
+// src/stores/mongo-execution-history.repository.ts - (ae-undocumented) Missing documentation for "markAnomaly".
+// src/stores/mongo-execution-history.repository.ts - (ae-undocumented) Missing documentation for "compactPayloadsBefore".
+// src/stores/mongo-execution-history.repository.ts - (ae-undocumented) Missing documentation for "deleteRunning".
 // src/stores/mongo-execution-history.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndExecutionId".
 // src/stores/mongo-execution-history.repository.ts - (ae-undocumented) Missing documentation for "findAllByExecutionId".
 // src/stores/mongo-execution-history.repository.ts - (ae-undocumented) Missing documentation for "findAllByTenantIdAndThreadId".
-// src/stores/mongo-execution-history.repository.ts - (ae-undocumented) Missing documentation for "findAllByTenantIdAndStartedAtBetween".
-// src/stores/mongo-execution-history.repository.ts - (ae-undocumented) Missing documentation for "findAllByStartedAtBetween".
+// src/stores/mongo-execution-history.repository.ts - (ae-undocumented) Missing documentation for "query".
 // src/stores/mongo-execution-lease.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/stores/mongo-execution-lease.repository.ts - (ae-undocumented) Missing documentation for "claimExecutionId".
 // src/stores/mongo-execution-lease.repository.ts - (ae-undocumented) Missing documentation for "acquire".
@@ -1116,14 +1278,6 @@ export { SchemaSetup }
 // src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndRunId".
 // src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "byIds".
 // src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "findByStatus".
-// src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "byVersion".
-// src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "unscored".
-// src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "saveScore".
-// src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "meanScore".
-// src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "summary".
-// src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "rememberConfig".
-// src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "configSnapshots".
-// src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "recentOriginals".
 // src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "uncovered".
 // src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "before".
 // src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "turnNumber".
@@ -1139,6 +1293,10 @@ export { SchemaSetup }
 // src/stores/mongo-execution-tree.repository.ts - (ae-undocumented) Missing documentation for "deleteAllInTree".
 // src/stores/mongo-fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/stores/mongo-fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "runInTransaction".
+// src/stores/mongo-hold-leases.repository.ts - (ae-undocumented) Missing documentation for "raiseFrameworkHold".
+// src/stores/mongo-hold-leases.repository.ts - (ae-undocumented) Missing documentation for "latchHoldLift".
+// src/stores/mongo-hold-leases.repository.ts - (ae-undocumented) Missing documentation for "clearFrameworkHold".
+// src/stores/mongo-hold-leases.repository.ts - (ae-undocumented) Missing documentation for "listFrameworkHolds".
 // src/stores/mongo-lease-marks.repository.ts - (ae-undocumented) Missing documentation for "connection".
 // src/stores/mongo-lease-marks.repository.ts - (ae-undocumented) Missing documentation for "clock".
 // src/stores/mongo-lease-marks.repository.ts - (ae-undocumented) Missing documentation for "applicationContext".
@@ -1162,6 +1320,7 @@ export { SchemaSetup }
 // src/stores/mongo-outbound-call.repository.ts - (ae-undocumented) Missing documentation for "leaseStateOf".
 // src/stores/mongo-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "findPendingByExpiresAtBefore".
 // src/stores/mongo-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "findPendingByRemindAtBefore".
+// src/stores/mongo-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "findDuePolls".
 // src/stores/mongo-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "findPendingUnsentReassignedBefore".
 // src/stores/mongo-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "findOpenAfter".
 // src/stores/mongo-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "findPageByTenantId".
@@ -1207,6 +1366,16 @@ export { SchemaSetup }
 // src/stores/paused/pause-guards.ts - (ae-undocumented) Missing documentation for "changeable".
 // src/stores/paused/pause-guards.ts - (ae-undocumented) Missing documentation for "remindable".
 // src/stores/paused/pause-guards.ts - (ae-undocumented) Missing documentation for "inStatus".
+// src/stores/paused/pause-guards.ts - (ae-undocumented) Missing documentation for "pollDue".
+// src/stores/paused/pause-guards.ts - (ae-undocumented) Missing documentation for "claimedBy".
+// src/stores/paused/pause-guards.ts - (ae-undocumented) Missing documentation for "claimedAndOpen".
+// src/stores/paused/pause-guards.ts - (ae-undocumented) Missing documentation for "unshiftedFor".
+// src/stores/paused/pause-poll-fields.ts - (ae-undocumented) Missing documentation for "nextPollAt".
+// src/stores/paused/pause-poll-fields.ts - (ae-undocumented) Missing documentation for "pollClaimedUntil".
+// src/stores/paused/pause-poll-fields.ts - (ae-undocumented) Missing documentation for "pollClaimToken".
+// src/stores/paused/pause-poll-fields.ts - (ae-undocumented) Missing documentation for "pollAttempts".
+// src/stores/paused/pause-poll-fields.ts - (ae-undocumented) Missing documentation for "pollConsecutiveFailures".
+// src/stores/paused/pause-poll-fields.ts - (ae-undocumented) Missing documentation for "lastPolledAt".
 // src/stores/paused/pause-transitions.repository.ts - (ae-undocumented) Missing documentation for "findOrCreateByStepKey".
 // src/stores/paused/pause-transitions.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndPauseId".
 // src/stores/paused/pause-transitions.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndRootExecutionIdAndStepKey".

@@ -19,7 +19,8 @@ import {
   type PauseUntakenResolution,
 } from "@agboss/core/stores";
 import { MongoPauseBase } from "./pause-base.js";
-import { findOrCreatePause, pauseIdOf, pauseOfDocument } from "./pause-documents.js";
+import { pauseIdOf, pauseOfDocument } from "./pause-documents.js";
+import { findOrCreatePause } from "./pause-inserts.js";
 import { markSentIn } from "./pause-sent.js";
 import { noticeOnceIn } from "./pause-once.js";
 import { reassignIn, type PauseParts } from "./pause-reassign.js";
@@ -31,7 +32,7 @@ import { reassignIn, type PauseParts } from "./pause-reassign.js";
  */
 export abstract class MongoPauseTransitions extends MongoPauseBase {
   findOrCreateByStepKey(pause: PauseRecord): Promise<PauseRecord> {
-    return findOrCreatePause(this.connection.db, pause);
+    return findOrCreatePause(this.connection, pause);
   }
 
   async findByTenantIdAndPauseId(
@@ -65,8 +66,9 @@ export abstract class MongoPauseTransitions extends MongoPauseBase {
     pauseId: string,
     recipients: PauseRecipients,
     externalRef?: string,
+    nextPollAt?: Date,
   ): Promise<boolean> {
-    return markSentIn(this.#parts(), { tenantId, pauseId }, recipients, externalRef);
+    return markSentIn(this.#parts(), { tenantId, pauseId }, recipients, externalRef, nextPollAt);
   }
 
   resolveByTenantIdAndPauseId(

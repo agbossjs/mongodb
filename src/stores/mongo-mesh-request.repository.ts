@@ -9,7 +9,10 @@ import { z } from "zod";
 import { Collections } from "../connection/collections.js";
 import { MongoConnection } from "../connection/mongodb-connection.js";
 import { idOf } from "./keys.js";
-import { parsedOrUnreadable } from "./unreadable.js";
+import { parsedOrUnreadable, readDocument } from "./unreadable.js";
+import type { DataMap } from "@agboss/core";
+import { MESH_REQUEST_DATA_MAP } from "./erasure/data-maps-calls.js";
+import { erasingBy } from "./erasure/erase-by-map.js";
 
 /** One trusted mesh request: its answer as JSON text once it has one (absent while it runs). */
 interface MeshRequestDocument {
@@ -59,8 +62,14 @@ const idOfKey = (key: MeshRequestKey): string => idOf(key.tenantId, key.peer, ke
  * the answer, the renewal and the forget are one conditional command each, matched by the attempt —
  * a stale attempt is fenced; the retention sweep reads `expiresAt`.
  */
-@Injectable({ deps: [MongoConnection] })
+@Injectable({ deps: [MongoConnection], effect: "writes-db" })
 export class MongoMeshRequestRepository extends MeshRequestRepository {
+  /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
+  static readonly dataMap: DataMap = MESH_REQUEST_DATA_MAP;
+
+  /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
+  readonly eraseData = erasingBy(() => this.connection, MESH_REQUEST_DATA_MAP);
+
   constructor(private readonly connection: MongoConnection) {
     super();
   }
@@ -106,7 +115,10 @@ export class MongoMeshRequestRepository extends MeshRequestRepository {
   async findByKey(key: MeshRequestKey): Promise<MeshRequestRecord | undefined> {
     const found = await this.#requests.findOne({ _id: idOfKey(key) });
     if (found === null) return undefined;
-    const stored = Stored.parse(found);
+    const stored = readDocument("mesh request", found, Stored, {
+      peer: "peer",
+      idempotencyKey: "idempotencyKey",
+    });
     return {
       tenantId: stored.tenantId,
       peer: stored.peer,

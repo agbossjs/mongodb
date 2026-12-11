@@ -45,8 +45,14 @@ export {
   type MongoSchemaMissingErrorOptions,
   type MongoSchemaTooNewErrorOptions,
 } from "./errors.js";
+export {
+  MongoSchemaIncompatibleError,
+  type MongoSchemaIncompatibleErrorOptions,
+} from "./schema-errors.js";
 export { MONGODB_DURABLE_STORES, MONGODB_STORES } from "./stores/bundles.js";
 export { MongoExecutionLeaseRepository } from "./stores/mongo-execution-lease.repository.js";
+export { MongoErasureLeases } from "./stores/mongo-erasure-leases.repository.js";
+export { MongoHoldLeases } from "./stores/mongo-hold-leases.repository.js";
 export { MongoLeaseMarks } from "./stores/mongo-lease-marks.repository.js";
 export type { LeaseDocument } from "./stores/lease-documents.js";
 export { MongoFencedEffectRepository } from "./stores/mongo-fenced-effect.repository.js";
@@ -62,6 +68,8 @@ export { MongoChildExecutionQueueRepository } from "./stores/mongo-child-executi
 export { MongoRateLimitRepository } from "./stores/mongo-rate-limit.repository.js";
 export { MongoPausedExecutionRepository } from "./stores/mongo-paused-execution.repository.js";
 export { MongoPauseBase } from "./stores/paused/pause-base.js";
+export { MongoPausePolls } from "./stores/paused/pause-polls.repository.js";
+export type { PollDocumentFields } from "./stores/paused/pause-poll-fields.js";
 export { MongoPauseTransitions } from "./stores/paused/pause-transitions.repository.js";
 export type { PauseDocument } from "./stores/paused/pause-documents.js";
 export type { PauseGuards } from "./stores/paused/pause-guards.js";

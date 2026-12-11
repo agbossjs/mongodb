@@ -1,4 +1,13 @@
-import { Clock, Injectable, PauseStatus, type PauseRecord } from "@agboss/core";
+import {
+  AllowInProcessState,
+  Clock,
+  Injectable,
+  PauseStatus,
+  type PauseRecord,
+} from "@agboss/core";
+import type { ActorOpenPause } from "@agboss/core";
+import * as Actors from "./actors/actor-anonymise.js";
+import { openPausesAssignedTo } from "./paused/pause-actors.js";
 import {
   assertValidInstant,
   type PauseFilter,
@@ -33,7 +42,11 @@ import {
   removablePageBefore,
   tenantFilter,
 } from "./paused/pause-scans.js";
-import { MongoPauseTransitions } from "./paused/pause-transitions.repository.js";
+import { dueForPoll } from "./paused/pause-poll-scans.js";
+import { MongoPausePolls } from "./paused/pause-polls.repository.js";
+import type { DataMap } from "@agboss/core";
+import { PAUSED_EXECUTION_DATA_MAP } from "./erasure/data-maps-records.js";
+import { erasingBy } from "./erasure/erase-by-map.js";
 
 /** What the retention removes per transaction. */
 const RETENTION_BATCH = 500;
@@ -48,8 +61,26 @@ const RETENTION_BATCH = 500;
  * mailbox. The scans' cursor is the insertion sequence (a counter that only grows). With
  * `MongoCheckpointSaver` a pause made on one instance is resumed on any.
  */
-@Injectable({ deps: [MongoConnection, Clock] })
-export class MongoPausedExecutionRepository extends MongoPauseTransitions {
+@AllowInProcessState({ reason: Actors.ACTOR_KEY_REASON })
+@Injectable({ deps: [MongoConnection, Clock], effect: "writes-db" })
+export class MongoPausedExecutionRepository extends MongoPausePolls {
+  /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
+  static readonly dataMap: DataMap = PAUSED_EXECUTION_DATA_MAP;
+
+  /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
+  readonly eraseData = erasingBy(() => this.connection, PAUSED_EXECUTION_DATA_MAP);
+
+  /** The key the write guard of the actor-bearing documents works under (#1471). */
+  readonly bindActorKeyring = Actors.bindingActorKeyring(() => this.connection);
+
+  /** Replaces the actor in the tenant's documents that name it (#1471): the rewrite recorded first. */
+  readonly anonymiseActor = Actors.anonymisingActors(() => this.connection, "pauses");
+
+  /** The open pauses assigned to the actor, by the assignees' index: whether it is the one assignee (#1471). */
+  openPausesOf(tenantId: string, actorId: string): Promise<readonly ActorOpenPause[]> {
+    return openPausesAssignedTo(this.pauses, tenantId, actorId);
+  }
+
   async findPendingByExpiresAtBefore(
     at: Date,
     limit: number,
@@ -66,6 +97,15 @@ export class MongoPausedExecutionRepository extends MongoPauseTransitions {
   ): Promise<readonly PauseRecord[]> {
     assertScanLimit(limit);
     return dueBy(this.connection.db, "remindAt", at, limit, after);
+  }
+
+  async findDuePolls(
+    at: Date,
+    limit: number,
+    after?: PauseScanAfter,
+  ): Promise<readonly PauseRecord[]> {
+    assertScanLimit(limit);
+    return dueForPoll(this.connection.db, at, limit, after);
   }
 
   async findPendingUnsentReassignedBefore(

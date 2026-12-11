@@ -27,13 +27,12 @@ import {
 } from "../../src/stores/paused/pause-delivery.js";
 import {
   fieldsOf,
-  findOrCreatePause,
-  insertPause,
   listingFieldsOf,
   pauseIdOf,
   pauseOfDocument,
   writtenFieldsOf,
 } from "../../src/stores/paused/pause-documents.js";
+import { findOrCreatePause, insertPause } from "../../src/stores/paused/pause-inserts.js";
 import {
   assertPauseFilter,
   dueBy,
@@ -569,13 +568,20 @@ function storeOn(
       return Promise.resolve({});
     },
   };
+  // the actor guard (#1471) writes the marker of an actor a notice names and finds no anonymisation
+  const guard = { updateOne: () => Promise.resolve({}), findOne: () => Promise.resolve(null) };
   const db = {
-    collection: (name: string) => (name.includes("notice") ? mailboxes : pauses),
+    collection: (name: string) => {
+      if (name.includes("actor")) return guard;
+      return name.includes("notice") ? mailboxes : pauses;
+    },
   } as never;
+  // a transaction has a session: a notice is written in it, never in a session of its own
+  const session = {};
   const connection = {
     db,
     inTransaction: (work: (transaction: unknown) => unknown) =>
-      Promise.resolve(work({ db, session: undefined })),
+      Promise.resolve(work({ db, session })),
   } as never;
   return {
     store: new MongoPausedExecutionRepository(connection, new VirtualClock()),

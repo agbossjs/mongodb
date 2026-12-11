@@ -95,7 +95,7 @@ describe("agbossjs/agboss#81: the fence check is a real change every time", () =
     await effects.runOnce(keyOf(child, "two", "tree-root"), () => ({ receipt: "2" }));
 
     expect(
-      await stored<{ fenceChecks: number }>(connection, Collections.ExecutionLeases).findOne(
+      await stored<{ fenceChecks: number }>(connection, Collections.TreeFences).findOne(
         { _id: treeIdOf(TENANT, "tree-root") },
         { projection: { fenceChecks: 1 } },
       ),

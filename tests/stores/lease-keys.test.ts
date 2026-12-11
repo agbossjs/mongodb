@@ -272,6 +272,6 @@ describe("agbossjs/agboss#81: the claim of an execution id", () => {
       await connection.db
         .collection<{ _id: string }>(Collections.ExecutionIds)
         .findOne({ _id: "claimed-1" }),
-    ).toEqual({ _id: "claimed-1", tenantId: "acme" });
+    ).toEqual({ _id: "claimed-1", tenantId: "acme", rootExecutionId: "claimed-1" });
   });
 });

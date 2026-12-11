@@ -2,6 +2,7 @@ import { usd } from "@agboss/core/units";
 import { pauseAnswerRecordOfValue, PauseRespondent, StoreError } from "@agboss/core/stores";
 import {
   ComponentKind,
+  ExecutionError,
   ExecutionRecordStatus,
   RandomIdGenerator,
   PauseResolution,
@@ -29,8 +30,14 @@ const { Answered, Running, Paused, Failed } = ExecutionRecordStatus;
 
 type Records = ReturnType<typeof recordsOn>;
 
-/** `threadId` created by every store at once (released together), each as its own owner; their answers. */
-async function createdTogether(stores: readonly Records[], threadId: string): Promise<string[]> {
+/**
+ * `threadId` created by every store at once (released together), each as its own owner; how each ended. A thread has one
+ * owner (#1471): the first owner on record creates it, another's claim of the id is refused.
+ */
+async function createdTogether(
+  stores: readonly Records[],
+  threadId: string,
+): Promise<PromiseSettledResult<string>[]> {
   let release: () => void = () => undefined;
   const go = new Promise<void>((resolve) => {
     release = resolve;
@@ -45,7 +52,17 @@ async function createdTogether(stores: readonly Records[], threadId: string): Pr
     });
   });
   release();
-  return Promise.all(running);
+  return Promise.allSettled(running);
+}
+
+/** The index of the one store that created `threadId`; every other was refused as another owner's claim (#1471). */
+function soleCreatorOf(made: readonly PromiseSettledResult<string>[], threadId: string): number {
+  const created = made.flatMap((one, index) => (one.status === "fulfilled" ? [index] : []));
+  expect(created, "one owner creates the thread").toHaveLength(1);
+  for (const one of made)
+    if (one.status === "fulfilled") expect(one.value).toBe(threadId);
+    else expect(one.reason).toBeInstanceOf(ExecutionError.ThreadOwnerMismatch);
+  return created[0] ?? -1;
 }
 
 /**
@@ -142,8 +159,17 @@ describe("MongoExecutionRecordRepository", () => {
       workflow: "desk-workflow",
       tenantId: "default",
       threadId: "my-thread",
-      ownerId: "eve",
+      ownerId: "dana",
     });
+    // another owner's claim of the thread is refused, never a second owner (#1471)
+    await expect(
+      records.createThread({
+        workflow: "desk-workflow",
+        tenantId: "default",
+        threadId: "my-thread",
+        ownerId: "eve",
+      }),
+    ).rejects.toBeInstanceOf(ExecutionError.ThreadOwnerMismatch);
 
     expect(made).toMatch(/^thread-\d+$/);
     expect([own, again]).toEqual(["my-thread", "my-thread"]);
@@ -231,9 +257,7 @@ describe("MongoExecutionRecordRepository", () => {
       for (let round = 0; round < 8; round += 1) {
         const threadId = `shared-${String(round)}`;
 
-        const made = await createdTogether(stores, threadId);
-
-        expect(made).toEqual(stores.map(() => threadId));
+        const winner = soleCreatorOf(await createdTogether(stores, threadId), threadId);
         const writes = await writesOfThread(
           changes,
           stores[0],
@@ -243,7 +267,7 @@ describe("MongoExecutionRecordRepository", () => {
         expect(writes.map((write) => write.operation)).toEqual(["insert"]);
         const kept = await stores[0]?.threadOwner("desk-workflow", "default", threadId);
         expect(kept?.owner).toBe(writes[0]?.owner);
-        expect(kept?.owner).toMatch(/^owner-[0-3]$/);
+        expect(kept?.owner).toBe(`owner-${String(winner)}`);
         for (const store of stores)
           expect((await store.threadOwner("desk-workflow", "default", threadId))?.owner).toBe(
             kept?.owner,
@@ -375,94 +399,10 @@ describe("MongoExecutionRecordRepository", () => {
     expect(failed.map((record) => record.id)).toEqual([ids[2], ids[3]]);
   });
 
-  it("byVersion: originals of a prompt version, a running one and a replay left out", async () => {
-    const records = recordsOn(database.url());
-    const { ids } = await threadWith(records, [Answered, Running, Failed], {
-      workflow: "version-workflow",
-    });
-    await threadWith(records, [Answered], { workflow: "version-workflow", replayOf: ids[0] });
-    await threadWith(records, [Answered], { workflow: "version-workflow", promptVersion: "p2" });
-
-    const originals = await records.byVersion("version-workflow", "p1", 10);
-
-    expect(originals.map((record) => record.id)).toEqual([ids[0], ids[2]]);
-    expect(await records.byVersion("version-workflow", "p1", 1)).toHaveLength(1);
+  it("scoring and config versions are gone (agbossjs/agboss#863, #1465): their collections are not made", () => {
+    expect(Object.values(Collections)).not.toContain("agboss_execution_scores");
+    expect(Object.values(Collections)).not.toContain("agboss_config_versions");
   });
-
-  it("scores: unscored answered records, the mean of a set, the summary per prompt version", async () => {
-    const records = recordsOn(database.url());
-    const { ids } = await threadWith(records, [Answered, Answered, Failed, Running], {
-      workflow: "scored-workflow",
-    });
-    await threadWith(records, [Answered], { workflow: "scored-workflow", promptVersion: "p2" });
-    const [first = "", second = ""] = ids;
-
-    await records.saveScore(first, "judge", 0.8);
-    await records.saveScore(first, "judge", 0.6);
-
-    expect((await records.unscored("scored-workflow", "p1", 10)).map((r) => r.id)).toEqual([
-      second,
-    ]);
-    expect(await records.unscored("scored-workflow", undefined, 10)).toHaveLength(2);
-    expect(await records.meanScore([first, second])).toBeCloseTo(0.7);
-    expect(await records.meanScore([second])).toBeNull();
-    expect(await records.summary("scored-workflow")).toEqual([
-      {
-        promptVersion: "p1",
-        turns: 3,
-        scored: 2,
-        meanScore: expect.closeTo(0.7),
-        costUsd: expect.closeTo(0.03),
-      },
-      { promptVersion: "p2", turns: 1, scored: 0, meanScore: null, costUsd: expect.closeTo(0.01) },
-    ]);
-    expect(await records.summary("no-such-workflow")).toEqual([]);
-  });
-
-  it("config versions: stored once, drift on another hash of the same length, snapshots in order", async () => {
-    const clock = new VirtualClock(new Date("2026-03-01T12:00:00.000Z"));
-    const records = recordsOn(database.url(), clock);
-
-    const first = await records.rememberConfig("config-workflow", "1.0.0", "aaaa", '{"a":1}');
-    const same = await records.rememberConfig("config-workflow", "1.0.0", "aaaa", '{"a":1}');
-    await clock.advance("1s");
-    const drifted = await records.rememberConfig("config-workflow", "1.0.0", "bbbb", '{"a":2}');
-    const olderScheme = await records.rememberConfig("config-workflow", "1.0.0", "cc", '{"a":3}');
-
-    expect([first, same, drifted, olderScheme]).toEqual([
-      { drift: false },
-      { drift: false },
-      { drift: true },
-      { drift: false },
-    ]);
-    const snapshots = await records.configSnapshots("config-workflow", "1.0.0");
-    expect(snapshots.slice(0, 2)).toEqual([
-      {
-        version: "1.0.0",
-        hash: "aaaa",
-        snapshot: '{"a":1}',
-        firstSeen: "2026-03-01T12:00:00.000Z",
-      },
-      {
-        version: "1.0.0",
-        hash: "bbbb",
-        snapshot: '{"a":2}',
-        firstSeen: "2026-03-01T12:00:01.000Z",
-      },
-    ]);
-  });
-
-  it("recentOriginals: the newest original answered records, oldest first", async () => {
-    const records = recordsOn(database.url());
-    const { ids } = await threadWith(records, [Answered, Failed, Answered, Answered], {
-      workflow: "recent-workflow",
-    });
-
-    const recent = await records.recentOriginals("recent-workflow", 2);
-
-    expect(recent.map((record) => record.id)).toEqual([ids[2], ids[3]]);
-  });
-
   it("memory: turns after the compaction's last summary, turns before one, a turn's number", async () => {
     const records = recordsOn(database.url());
     const { threadId, ids } = await threadWith(records, [Answered, Answered, Answered, Answered]);

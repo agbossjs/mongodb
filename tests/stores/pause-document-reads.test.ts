@@ -10,11 +10,8 @@ import { MongoServerError, type Db } from "mongodb";
 import { beforeEach, describe, expect, it } from "vitest";
 import { Collections, MongoConnection, MongoPausedExecutionRepository } from "../../src/index.js";
 import { idOf } from "../../src/stores/keys.js";
-import {
-  fieldsOf,
-  findOrCreatePause,
-  insertPause,
-} from "../../src/stores/paused/pause-documents.js";
+import { fieldsOf } from "../../src/stores/paused/pause-documents.js";
+import { findOrCreatePause, insertPause } from "../../src/stores/paused/pause-inserts.js";
 import { mailboxesOf } from "../../src/stores/paused/pause-mailboxes.js";
 import { emptyAll, testDatabase } from "../support/database.js";
 import { NINE, pauseOf, seenNow } from "../support/pauses.js";
@@ -187,22 +184,41 @@ describe("agbossjs/agboss#1213: a text that is no JSON names its row by its ids"
 });
 
 describe("agbossjs/agboss#1213: the pause of a step that two instances make at once", () => {
-  /** `db` whose pauses' upsert fails with `error`. */
-  function upsertFailing(db: Db, error: Error): Db {
-    const failing = new Proxy(db.collection(Collections.Pauses), {
+  /** `connection` whose transactions' first pauses upsert fails with `error`. */
+  function upsertFailing(connection: MongoConnection, error: Error): MongoConnection {
+    let failed = false;
+    const wrapped = (db: Db): Db =>
+      new Proxy(db, {
+        get(target, property) {
+          if (property === "collection")
+            return (name: string) => {
+              const collection = target.collection(name);
+              if (name !== Collections.Pauses) return collection;
+              return new Proxy(collection, {
+                get(inner, member) {
+                  if (member === "updateOne" && !failed)
+                    return () => {
+                      failed = true;
+                      return Promise.reject(error);
+                    };
+                  const value: unknown = Reflect.get(inner, member);
+                  return typeof value === "function"
+                    ? (...args: unknown[]): unknown => Reflect.apply(value, inner, args)
+                    : value;
+                },
+              });
+            };
+          const member: unknown = Reflect.get(target, property);
+          return typeof member === "function"
+            ? (...args: unknown[]): unknown => Reflect.apply(member, target, args)
+            : member;
+        },
+      });
+    return new Proxy(connection, {
       get(target, property) {
-        if (property === "updateOne") return () => Promise.reject(error);
-        const member: unknown = Reflect.get(target, property);
-        return typeof member === "function"
-          ? (...args: unknown[]): unknown => Reflect.apply(member, target, args)
-          : member;
-      },
-    });
-    return new Proxy(db, {
-      get(target, property) {
-        if (property === "collection")
-          return (name: string) =>
-            name === Collections.Pauses ? failing : target.collection(name);
+        if (property === "inTransaction")
+          return (work: Parameters<MongoConnection["inTransaction"]>[0]) =>
+            target.inTransaction(({ db, session }) => work({ db: wrapped(db), session }));
         const member: unknown = Reflect.get(target, property);
         return typeof member === "function"
           ? (...args: unknown[]): unknown => Reflect.apply(member, target, args)
@@ -217,7 +233,10 @@ describe("agbossjs/agboss#1213: the pause of a step that two instances make at o
     await storeOn().findOrCreateByStepKey(pauseOf("winner"));
     const loser: PauseRecord = { ...pauseOf("loser"), stepKey: pauseOf("winner").stepKey };
 
-    const made = await findOrCreatePause(upsertFailing(dbOf(), duplicate), loser);
+    const made = await findOrCreatePause(
+      upsertFailing(connectionTo(database.url()), duplicate),
+      loser,
+    );
 
     expect(made.pauseId).toBe("winner");
   });
@@ -225,7 +244,9 @@ describe("agbossjs/agboss#1213: the pause of a step that two instances make at o
   it("any other failure of the write is the caller's", async () => {
     const down = new MongoServerError({ message: "not primary", code: 10107 });
 
-    await expect(findOrCreatePause(upsertFailing(dbOf(), down), pauseOf("p"))).rejects.toBe(down);
+    await expect(
+      findOrCreatePause(upsertFailing(connectionTo(database.url()), down), pauseOf("p")),
+    ).rejects.toBe(down);
   });
 });
 

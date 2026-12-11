@@ -4,8 +4,9 @@ import {
   ExecutionRecordRepository,
   ExecutionRecordStatus,
   IdGenerator,
+  AllowInProcessState,
   Injectable,
-  type ConfigSnapshot,
+  type BuildStore,
   type NewSummary,
   type NewThread,
   type NewTurn,
@@ -14,9 +15,9 @@ import {
   type ThreadStatusTransition,
   type Turn,
   type TurnOutcome,
-  type VersionScore,
   ExecutionError,
 } from "@agboss/core";
+import * as Actors from "./actors/actor-anonymise.js";
 import {
   idGeneratorNameOf,
   type EndedTree,
@@ -25,15 +26,18 @@ import {
   type StatusContext,
 } from "@agboss/core/stores";
 import { MongoConnection } from "../connection/mongodb-connection.js";
+import { MongoBuildStore } from "./builds/build-store.js";
 import { pauseAnswerOfJson } from "./framework-json.js";
 import { completeUnlessInterrupted } from "./records/record-interrupt.js";
 import * as memories from "./records/record-memory.js";
 import * as reads from "./records/record-reads.js";
-import * as scores from "./records/record-scores.js";
-import { deleteIdleThreads } from "./records/record-idle.js";
+import { deleteIdleThreads, type IdleResume } from "./records/record-idle.js";
 import * as threads from "./records/record-threads.js";
 import * as writes from "./records/record-writes.js";
 import { forgottenStatus, historyOf } from "./status-log.js";
+import type { DataMap } from "@agboss/core";
+import { EXECUTION_RECORD_DATA_MAP } from "./erasure/data-maps-records.js";
+import { erasingBy } from "./erasure/erase-by-map.js";
 
 /** How many minted ids a new thread tries before it gives up (agbossjs/agboss#550). */
 const MINTED_THREAD_TRIES = 100;
@@ -50,8 +54,30 @@ const MINTED_THREAD_TRIES = 100;
  * through public tokens only:
  * `deps: [MongoConnection, Clock, ApplicationContext, IdGenerator]`.
  */
-@Injectable({ deps: [MongoConnection, Clock, ApplicationContext, IdGenerator] })
+@AllowInProcessState({
+  reason:
+    "the idle sweep's resume cursor per workflow is a hint of this process only: a look that starts without it reads from the oldest, so no thread is lost",
+})
+@Injectable({
+  deps: [MongoConnection, Clock, ApplicationContext, IdGenerator],
+  effect: "writes-db",
+})
 export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
+  /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
+  static readonly dataMap: DataMap = EXECUTION_RECORD_DATA_MAP;
+
+  /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
+  readonly eraseData = erasingBy(() => this.connection, EXECUTION_RECORD_DATA_MAP);
+
+  /** The key the write guard of the actor-bearing documents works under (#1471). */
+  readonly bindActorKeyring = Actors.bindingActorKeyring(() => this.connection);
+
+  /** Replaces the actor in the tenant's documents that name it (#1471): the rewrite recorded first. */
+  readonly anonymiseActor = Actors.anonymisingActors(() => this.connection, "records");
+
+  /** Where the last look of each workflow's idle sweep stopped (decision 61): a look goes on from there. */
+  readonly #idleResume: IdleResume = new Map();
+
   constructor(
     private readonly connection: MongoConnection,
     private readonly clock: Clock,
@@ -59,7 +85,11 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
     private readonly idGenerator: IdGenerator,
   ) {
     super();
+    this.builds = new MongoBuildStore(connection, clock);
   }
+
+  /** The snapshots, the builds, their liveness and the build each root execution rests under (agbossjs/agboss#1465). */
+  readonly builds: BuildStore;
 
   ping(): Promise<void> {
     return this.connection.ping();
@@ -129,7 +159,7 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
     return forgottenStatus(this.connection.db, { tenantId, threadId });
   }
   deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number> {
-    return deleteIdleThreads(this.connection, cutoffs, isEnded);
+    return deleteIdleThreads(this.connection, cutoffs, isEnded, this.#idleResume);
   }
   lastTurns(tenantId: string, threadId: string, limit: number): Promise<Turn[]> {
     return reads.lastRecordsOf(this.connection.db, tenantId, threadId, limit);
@@ -142,36 +172,6 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
   }
   findByStatus(query: ExecutionRecordStatusQuery): Promise<Page<Turn>> {
     return reads.statusPageOf(this.connection.db, query);
-  }
-  byVersion(workflow: string, promptVersion: string, limit: number): Promise<Turn[]> {
-    return reads.recordsByVersion(this.connection.db, workflow, promptVersion, limit);
-  }
-  unscored(workflow: string, promptVersion: string | undefined, limit: number): Promise<Turn[]> {
-    return reads.unscoredRecords(this.connection.db, workflow, promptVersion, limit);
-  }
-  saveScore(recordId: string, judge: string, score: number): Promise<void> {
-    return scores.saveScore(this.connection.db, recordId, judge, score, this.clock.now());
-  }
-  meanScore(recordIds: readonly string[]): Promise<number | null> {
-    return scores.meanScoreOf(this.connection.db, recordIds);
-  }
-  summary(workflow: string): Promise<VersionScore[]> {
-    return scores.versionScoresOf(this.connection.db, workflow);
-  }
-  rememberConfig(
-    workflow: string,
-    version: string,
-    hash: string,
-    snapshot: string,
-  ): Promise<{ readonly drift: boolean }> {
-    const now = this.clock.now();
-    return scores.rememberConfig(this.connection.db, workflow, version, hash, snapshot, now);
-  }
-  configSnapshots(workflow: string, version: string): Promise<ConfigSnapshot[]> {
-    return scores.configSnapshotsOf(this.connection.db, workflow, version);
-  }
-  recentOriginals(workflow: string, limit: number): Promise<Turn[]> {
-    return reads.recentOriginalRecords(this.connection.db, workflow, limit);
   }
   uncovered(tenantId: string, threadId: string, memory: string): Promise<Turn[]> {
     return memories.uncoveredRecords(this.connection.db, tenantId, threadId, memory);
@@ -201,14 +201,14 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
     rootExecutionId: string,
     answer: PauseAnswerRecord,
   ): Promise<void> {
-    return writes.savePauseAnswer(this.connection.db, tenantId, rootExecutionId, answer);
+    return writes.savePauseAnswer(this.connection, tenantId, rootExecutionId, answer);
   }
   markPauseAnswerNotTaken(
     tenantId: string,
     rootExecutionId: string,
     answer: PauseAnswerRecord,
   ): Promise<void> {
-    return writes.markPauseAnswerNotTaken(this.connection.db, tenantId, rootExecutionId, answer);
+    return writes.markPauseAnswerNotTaken(this.connection, tenantId, rootExecutionId, answer);
   }
 
   async findPauseAnswersByTenantIdAndRootExecutionId(

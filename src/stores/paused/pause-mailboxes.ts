@@ -1,5 +1,7 @@
 import { PauseClosedReason } from "@agboss/core";
 import {
+  ActorShape,
+  actorIdsOf,
   instantOfText,
   PauseNoticeKind,
   type PauseMailbox,
@@ -8,6 +10,7 @@ import {
 import type { ClientSession, Collection, Db, Document } from "mongodb";
 import { z } from "zod";
 import { Collections } from "../../connection/collections.js";
+import { guardedActors } from "../actors/actor-guard.js";
 import { idOf } from "../keys.js";
 
 /**
@@ -28,6 +31,8 @@ export interface MailboxDocument {
   pauseId: string;
   recipient: string;
   notices: Document[];
+  /** The ids of the actors the notices name: a multikey index an anonymisation reads (#1471). */
+  actorIds?: string[];
   delivered: number;
   attempts: number;
   nextAttemptAt: Date | null;
@@ -139,6 +144,7 @@ function noticeExpression(planned: PlannedNotice): Document {
 export function appendStage(
   site: { readonly tenantId: string; readonly pauseId: string },
   planned: PlannedNotice,
+  actorIds: readonly string[] = [],
 ): Document {
   const { writtenAt } = planned.notice;
   const head = (idle: unknown, kept: Document): Document => ({ $cond: [IS_IDLE, idle, kept] });
@@ -158,6 +164,8 @@ export function appendStage(
       notices: {
         $concatArrays: [NOTICES, [noticeExpression(planned)]],
       },
+      // the actors the notices name, plus this one's (#1471): what an anonymisation finds the mailbox by
+      actorIds: { $setUnion: [{ $ifNull: ["$actorIds", []] }, [...actorIds].map(literal)] },
     },
   };
 }
@@ -173,6 +181,24 @@ export async function appendNotice(
   site: { readonly tenantId: string; readonly pauseId: string },
   planned: PlannedNotice,
 ): Promise<void> {
+  if (session === undefined) {
+    // outside a change's transaction (a test's direct write): the guard and the write are one of its own
+    const own = db.client.startSession();
+    try {
+      await own.withTransaction(() => appendNotice(db, own, site, planned));
+    } finally {
+      await own.endSession();
+    }
+    return;
+  }
+  // an anonymised actor is never written back (#1471): the notice, guarded (the recipient names a channel or a listener, no person)
+  const scope = { db, session };
+  const [notice] = await guardedActors(scope, site.tenantId, ActorShape.Notices, [planned.notice]);
+  const guarded: PlannedNotice = { ...planned, notice };
+  const ids = actorIdsOf(ActorShape.Notices, [notice]);
   const _id = mailboxIdOf(site.tenantId, site.pauseId, planned.recipient);
-  await mailboxesOf(db).updateOne({ _id }, [appendStage(site, planned)], { upsert: true, session });
+  await mailboxesOf(db).updateOne({ _id }, [appendStage(site, guarded, ids)], {
+    upsert: true,
+    session,
+  });
 }

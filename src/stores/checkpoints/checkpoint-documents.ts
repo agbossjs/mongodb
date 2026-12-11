@@ -43,13 +43,6 @@ export interface CheckpointDocument {
   step?: number;
 }
 
-/** The step a checkpoint is ordered by: `metadata.step` when a finite number, else -2. */
-export function stepOf(metadata: { readonly step?: unknown } | undefined): number {
-  const step = metadata?.step;
-  // `Number.isFinite` is false for what is no number: no type check beside it (it would be a mutant nothing can tell)
-  return Number.isFinite(step) ? Number(step) : -2;
-}
-
 export interface WriteDocument {
   _id: string;
   tenantId: string;

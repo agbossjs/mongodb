@@ -259,8 +259,10 @@ describe("a single-document write whose reply is lost is retried exactly once", 
     expect(await leasesOf("instance-2").acquire("default", "cut-1", minutes(1))).toBeUndefined();
   });
 
-  it("claimExecutionId: applied, its reply an error — the retry is told true, the id kept once", async () => {
-    await failNext(["insert"], { writeConcernError: { code: 91, errmsg: "shutting down" } });
+  it("claimExecutionId (a transaction: its commit is the write): applied, the commit's reply an error — the driver's retry of the commit is told true, the id kept once", async () => {
+    await failNext(["commitTransaction"], {
+      writeConcernError: { code: 91, errmsg: "shutting down" },
+    });
     const leases = leasesOf("instance-1");
 
     expect(await leases.claimExecutionId({ executionId: "kept-1", tenantId: "default" })).toBe(

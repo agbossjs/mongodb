@@ -10,6 +10,9 @@ import { Collections } from "../connection/collections.js";
 import { MongoConnection } from "../connection/mongodb-connection.js";
 import { auditEventOf } from "./audit-log/audit-event-documents.js";
 import { nextSequence } from "./sequence.js";
+import type { DataMap } from "@agboss/core";
+import { EXECUTION_AUDIT_LOG_DATA_MAP } from "./erasure/data-maps-calls.js";
+import { erasingBy } from "./erasure/erase-by-map.js";
 
 const Tree = z.object({ _id: z.object({ tenantId: z.string(), rootExecutionId: z.string() }) });
 
@@ -32,8 +35,14 @@ interface AuditEventDocument {
  * it after the move it records). The sweep (`deleteExpired`) removes the events older than the
  * cutoff of an ended tree only (#1321b), one `deleteMany` per tree.
  */
-@Injectable({ deps: [MongoConnection] })
+@Injectable({ deps: [MongoConnection], effect: "writes-db" })
 export class MongoExecutionAuditLogRepository extends ExecutionAuditLogRepository {
+  /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
+  static readonly dataMap: DataMap = EXECUTION_AUDIT_LOG_DATA_MAP;
+
+  /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
+  readonly eraseData = erasingBy(() => this.connection, EXECUTION_AUDIT_LOG_DATA_MAP);
+
   constructor(private readonly connection: MongoConnection) {
     super();
   }

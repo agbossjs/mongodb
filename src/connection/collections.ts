@@ -11,6 +11,27 @@ export const Collections = {
   SchemaVersion: "agboss_schema",
   /** One document per tree: its latest lease (`ExecutionLeaseRepository`). */
   ExecutionLeases: "agboss_execution_leases",
+  /**
+   * One document per tree (agbossjs/agboss#1336): its marks — cancel, stop, pause, hold, erasure —, which
+   * no lease operation writes.
+   */
+  TreeFences: "agboss_tree_fences",
+  /** One durable erasure request per document (agbossjs/agboss#1469, #1471). */
+  ErasureJobs: "agboss_erasure_jobs",
+  /** The block an unfinished erasure of a tenant, owner or thread holds: it refuses a start with those keys. */
+  ErasureBlocks: "agboss_erasure_blocks",
+  /** An anonymised actor of a tenant by the one-way lookup hash of its id, with its pseudonym (never the id). */
+  ActorRewrites: "agboss_actor_rewrites",
+  /**
+   * Who owns a thread (agbossjs/agboss#1471): one document per tenant and thread, written once by the first claim that names an
+   * owner and never changed; the record an owner's erasure selects its threads by, whether or not the thread has a record yet.
+   */
+  ThreadOwners: "agboss_thread_owners",
+  /**
+   * The markers an anonymisation and a guarded write meet on (#1471): one document per tenant and bucket of actor ids, written by
+   * both, so a write that began before a rewrite was recorded conflicts with it and runs again on a snapshot that holds it.
+   */
+  ActorMarkers: "agboss_actor_markers",
   /** One document per execution id ever handed out (agbossjs/agboss#591): never removed. */
   ExecutionIds: "agboss_execution_ids",
   /** One document per lease scope: the highest token that wrote it (#500). */
@@ -27,10 +48,19 @@ export const Collections = {
   Threads: "agboss_threads",
   /** One record per execution, in the order appended. */
   ExecutionRecords: "agboss_execution_records",
-  /** Quality scores of records (#78). */
-  ExecutionScores: "agboss_execution_scores",
-  /** Resolved configs first seen under a version (#78). */
-  ConfigVersions: "agboss_config_versions",
+  /**
+   * The resume snapshots (agbossjs/agboss#1465), one document per `(application, snapshotHash)`: the
+   * text a build saved, kept once however many builds name it. Replaces 0.1.1's config versions.
+   */
+  Snapshots: "agboss_snapshots",
+  /** One document per `(application, buildId)`: its snapshot, its rank (`buildSequence`) and its workflows' config hashes. */
+  Builds: "agboss_builds",
+  /** One liveness document per `(application, instanceId)`: the build it runs and its last beat. */
+  BuildInstances: "agboss_build_instances",
+  /** One document per root execution: the build that started it and the one that took it last. */
+  ExecutionBuilds: "agboss_execution_builds",
+  /** The documents a stamp and a snapshot sweep both write, so a sweep never meets a start unserialised. */
+  BuildGuards: "agboss_build_guards",
   /** Conversation memory summaries (#77). */
   ExecutionSummaries: "agboss_execution_summaries",
   /** The permanent log of resolved pauses. */

@@ -19,7 +19,15 @@ function saverOn() {
       return Promise.resolve({});
     },
   };
-  const connection = { db: { collection: () => collection } } as never;
+  // the put runs in a transaction with the erased check (#1471): the fence is never erased here
+  const fences = { updateOne: () => Promise.resolve({}), findOne: () => Promise.resolve(null) };
+  const db = {
+    collection: (name: string) => (name === "agboss_tree_fences" ? fences : collection),
+  };
+  const connection = {
+    db,
+    inTransaction: (body: (scope: unknown) => unknown) => body({ db, session: undefined }),
+  } as never;
   return { saver: new MongoCheckpointSaver(connection), replaced };
 }
 

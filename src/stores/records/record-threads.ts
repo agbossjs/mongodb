@@ -2,6 +2,7 @@ import type { NewThread } from "@agboss/core";
 import type { Collection, Db } from "mongodb";
 import { z } from "zod";
 import { Collections } from "../../connection/collections.js";
+import { notedThreadOwner } from "../erasure/thread-owners.js";
 import { DUPLICATE_KEY, hasCode, idOf } from "../keys.js";
 
 /** Threads: their owners, their activity and the tombstone a sweep leaves (#550, #1303). */
@@ -34,6 +35,13 @@ export async function createThread(
   id: string,
   now: Date,
 ): Promise<boolean> {
+  // the owner is on record before the thread is (the core's `thread_owners`): another owner's claim of the id is refused
+  if (thread.ownerId !== undefined)
+    await notedThreadOwner(db, undefined, {
+      tenantId: thread.tenantId,
+      threadId: id,
+      ownerId: thread.ownerId,
+    });
   try {
     await threadsOf(db).insertOne({
       _id: idOf(thread.tenantId, id),

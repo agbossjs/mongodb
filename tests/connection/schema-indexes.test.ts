@@ -32,10 +32,45 @@ const EXPIRY: Expected = {
 };
 
 const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
+  [Collections.TreeFences]: [
+    { name: "by_owner", key: up("tenantId", "ownerId", "rootExecutionId") },
+    { name: "by_thread", key: up("tenantId", "threadId", "rootExecutionId") },
+    { name: "by_root", key: up("tenantId", "rootExecutionId") },
+    {
+      name: "held",
+      key: up("tenantId", "rootExecutionId"),
+      partial: { holdReason: { $type: "string" } },
+    },
+  ],
+  [Collections.ThreadOwners]: [{ name: "by_owner", key: up("tenantId", "owner", "threadId") }],
+  [Collections.ExecutionIds]: [{ name: "by_root", key: up("tenantId", "rootExecutionId") }],
+  [Collections.Snapshots]: [{ name: "by_application", key: up("application", "snapshotHash") }],
+  [Collections.ErasureJobs]: [
+    {
+      name: "one_unfinished",
+      key: up("selectorKey"),
+      unique: true,
+      partial: { status: { $in: ["blocked", "erasing"] } },
+    },
+    {
+      name: "by_created",
+      key: up("createdAt", "_id"),
+      partial: { status: { $in: ["blocked", "erasing"] } },
+    },
+  ],
+  [Collections.ErasureBlocks]: [
+    { name: "by_keys", key: up("tenantId", "kind", "ownerId", "threadId") },
+  ],
+  [Collections.ActorRewrites]: [{ name: "by_tenant", key: up("tenantId", "lookupHash") }],
   [Collections.FencedEffectMarks]: [EXPIRY],
   [Collections.FencedKeyLocks]: [EXPIRY],
   [Collections.CostEntries]: [{ name: "by_made_at", key: up("madeAt") }],
-  [Collections.FencedEffectResults]: [EXPIRY],
+  [Collections.FencedEffectResults]: [
+    EXPIRY,
+    { name: "by_owner", key: up("tenantId", "ownerId") },
+    { name: "by_thread", key: up("tenantId", "threadId") },
+    { name: "by_root", key: up("tenantId", "rootExecutionId") },
+  ],
   [Collections.OutboundCalls]: [
     { name: "by_tree", key: up("tenantId", "rootExecutionId", "seq") },
     { name: "by_status", key: up("tenantId", "status", "seq") },
@@ -55,16 +90,39 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
   ],
   [Collections.ThreadStatusTransitions]: [
     { name: "by_thread", key: up("tenantId", "threadId", "seq"), unique: true },
+    { name: "by_actor", key: up("tenantId", "actorIds") },
   ],
   [Collections.Threads]: [
-    { name: "idle", key: up("workflow", "lastActiveAt"), partial: { isSwept: false } },
+    {
+      name: "idle",
+      key: up("workflow", "lastActiveAt", "tenantId", "threadId"),
+      partial: { isSwept: false },
+    },
+    { name: "by_owner", key: up("tenantId", "owner") },
+    { name: "by_thread", key: up("tenantId", "threadId") },
   ],
-  [Collections.ExecutionScores]: [{ name: "by_record", key: up("recordId") }],
+  [Collections.Builds]: [
+    { name: "by_sequence", key: up("application", "buildSequence"), unique: true },
+  ],
+  [Collections.BuildInstances]: [{ name: "by_beat", key: up("application", "beatAt") }],
+  [Collections.ExecutionBuilds]: [
+    {
+      name: "by_latest",
+      key: up("application", "status", "latestSnapshotHash", "latestBuildSequence"),
+    },
+    { name: "by_application_root", key: up("application", "tenantId", "rootExecutionId") },
+    { name: "by_root", key: up("tenantId", "rootExecutionId") },
+  ],
+  [Collections.PausedExecutions]: [
+    { name: "by_thread", key: up("tenantId", "threadId") },
+    { name: "by_actor", key: up("tenantId", "actorIds") },
+  ],
   [Collections.ExecutionSummaries]: [
     { name: "by_thread", key: up("tenantId", "threadId", "memory", "toSeq") },
   ],
   [Collections.PauseAnswers]: [
     { name: "by_tree", key: up("tenantId", "rootExecutionId", "askedAt", "seq") },
+    { name: "by_actor", key: up("tenantId", "actorIds") },
   ],
   [Collections.ExecutionTreeKeys]: [{ name: "by_tree", key: up("tenantId", "rootExecutionId") }],
   [Collections.Pauses]: [
@@ -95,6 +153,12 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
     { name: "by_status", key: up("status", "seq") },
     { name: "by_channel", key: up("channel", "status", "seq") },
     { name: "by_assignee", key: up("assignees", "seq") },
+    { name: "by_actor", key: up("tenantId", "actorIds") },
+    {
+      name: "by_next_poll",
+      key: up("nextPollAt", "tenantId", "pauseId"),
+      partial: { status: "pending", nextPollAt: { $type: "date" } },
+    },
     {
       name: "by_external_ref",
       key: up("externalRef", "seq"),
@@ -105,6 +169,7 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
     { name: "due", key: up("isDead", "nextAttemptAt") },
     { name: "stale", key: up("isDead", "headWrittenAt") },
     { name: "by_pause", key: up("pauseId", "tenantId") },
+    { name: "by_actor", key: up("tenantId", "actorIds") },
   ],
   [Collections.ChildExecutionQueue]: [
     {
@@ -118,11 +183,30 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
     { name: "by_tree", key: up("tenantId", "rootExecutionId") },
   ],
   [Collections.ExecutionHistory]: [
-    { name: "by_execution", key: up("executionId", "startedAt") },
-    { name: "by_thread", key: up("tenantId", "threadId", "startedAt") },
-    { name: "by_tenant_start", key: up("tenantId", "startedAt", "executionId") },
-    { name: "by_start", key: up("startedAt", "executionId") },
+    { name: "by_actor", key: up("tenantId", "actorIds") },
+    { name: "by_execution", key: up("executionId", "startedMs") },
+    { name: "by_thread", key: up("tenantId", "threadId", "startedMs") },
+    { name: "by_tenant_start", key: up("tenantId", "startedMs", "executionId") },
+    { name: "by_start", key: up("startedMs", "tenantId", "executionId") },
+    { name: "by_workflow", key: up("workflow", "startedMs", "tenantId", "executionId") },
+    { name: "by_route", key: up("route", "startedMs", "tenantId", "executionId") },
+    { name: "by_status", key: up("status", "startedMs", "tenantId", "executionId") },
+    {
+      name: "with_feedback",
+      key: up("startedMs", "tenantId", "executionId"),
+      partial: { feedbackCount: { $gt: 0 } },
+    },
+    {
+      name: "with_anomaly",
+      key: up("startedMs", "tenantId", "executionId"),
+      partial: { anomalyCount: { $gt: 0 } },
+    },
     { name: "by_ended_at", key: up("endedAt") },
+    {
+      name: "compactable",
+      key: up("endedAt", "_id"),
+      partial: { payloadCompacted: false, feedbackCount: 0, anomalyCount: 0 },
+    },
   ],
   [Collections.MeshRequests]: [{ name: "by_expiry", key: up("expiresAt") }],
   [Collections.A2ATasks]: [
@@ -137,6 +221,9 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
       ],
     },
     { name: "by_endpoint", key: up("endpoint", "state", "statusAt") },
+    { name: "by_tenant_owner", key: up("tenantId", "ownerId") },
+    { name: "by_context", key: up("tenantId", "contextId") },
+    { name: "by_task_id", key: up("tenantId", "taskId") },
   ],
   [Collections.A2AMessages]: [
     { name: "by_task", key: up("tenantId", "taskId") },
@@ -145,6 +232,8 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
   [Collections.A2ADirectMessages]: [
     { name: "by_in_flight", key: up("state", "expiresAt") },
     { name: "by_endpoint", key: up("endpoint", "state", "completedAt") },
+    { name: "by_tenant_owner", key: up("tenantId", "ownerId") },
+    { name: "by_context", key: up("tenantId", "contextId") },
   ],
   [Collections.Checkpoints]: [
     {

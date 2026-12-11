@@ -16,22 +16,21 @@ import {
   DROP_OLD_NAMES,
   heldBy,
   leaseOf,
+  type LeaseDocument,
   liveHeldBy,
   takeable,
   unleased,
   takePipeline,
-  reclaimedFence,
   STORED_TOKEN,
   Yielded,
 } from "./lease-documents.js";
-import { MongoLeaseMarks } from "./mongo-lease-marks.repository.js";
+import { MongoErasureLeases } from "./mongo-erasure-leases.repository.js";
 import { storeNowOf } from "./store-time.js";
-
-/** One kept execution id (agbossjs/agboss#591): unique by `_id`, never removed. */
-interface ExecutionIdDocument {
-  _id: string;
-  tenantId: string;
-}
+import { claimedWithKeys } from "./erasure/erasure-claim.js";
+import { fencesOf } from "./tree-fence.js";
+import type { DataMap } from "@agboss/core";
+import { EXECUTION_LEASE_DATA_MAP, LEASE_ERASED_MID_PHASE } from "./erasure/data-maps-trees.js";
+import { erasingBy } from "./erasure/erase-by-map.js";
 
 /**
  * `ExecutionLeaseRepository` on MongoDB (#265, agbossjs/agboss#527): one document per tree with its
@@ -57,8 +56,14 @@ interface ExecutionIdDocument {
  * on the journal, and retried exactly once by the driver when its reply is lost (retryable writes):
  * a failover never rolls an epoch back, and no call takes a lease twice.
  */
-@Injectable({ deps: [MongoConnection, StoreClock, ApplicationContext] })
-export class MongoExecutionLeaseRepository extends MongoLeaseMarks {
+@Injectable({ deps: [MongoConnection, StoreClock, ApplicationContext], effect: "writes-db" })
+export class MongoExecutionLeaseRepository extends MongoErasureLeases {
+  /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
+  static readonly dataMap: DataMap = EXECUTION_LEASE_DATA_MAP;
+
+  /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
+  readonly eraseData = erasingBy(() => this.connection, LEASE_ERASED_MID_PHASE);
+
   /** One transactional backend with the other MongoDB stores (agbossjs/agboss#526). */
   static override readonly store: StoreDescriptor = { backend: "mongodb" };
 
@@ -74,12 +79,18 @@ export class MongoExecutionLeaseRepository extends MongoLeaseMarks {
     return settled("claimExecutionId", () => this.#claimExecutionId(identity));
   }
 
-  async #claimExecutionId({ executionId, tenantId }: ExecutionIdentity): Promise<boolean> {
+  /**
+   * Claims the id once with the tree it belongs to (agbossjs/agboss#1471, ADR-0037), in one transaction: refused for
+   * good once the root's fence says erased (`ExecutionError.Erased`), refused while an unfinished erasure blocks the
+   * keys it is given or the keys its root's fence carries (`ErasureInProgressError`); the tree's fence document
+   * carries the owner and thread it was started for. A block opened after this transaction's snapshot finds the
+   * tree on its next enumeration (the fence document and the id are committed with the claim).
+   */
+  async #claimExecutionId(identity: ExecutionIdentity): Promise<boolean> {
     try {
-      await this.connection.db
-        .collection<ExecutionIdDocument>(Collections.ExecutionIds)
-        .insertOne({ _id: executionId, tenantId });
-      return true;
+      return await this.connection.inTransaction(({ db, session }) =>
+        claimedWithKeys(db, session, identity),
+      );
     } catch (error) {
       if (hasCode(error, DUPLICATE_KEY)) return false;
       throw error;
@@ -161,29 +172,58 @@ export class MongoExecutionLeaseRepository extends MongoLeaseMarks {
     return remainingOf(expiresAt, yieldedAt);
   }
 
+  /**
+   * The same holder's new lease (token + 1) in one transaction with the tree's fence: while the tree is paused
+   * `Immediate` from outside or held by the framework (#1458), the reclaimed lease inherits the fence (`$max`, never lowered), so the root's
+   * write on the reclaimed token is refused like any other (#1341c). The lease document and the fence document
+   * are written together; under an `AfterStep` pause, after an unpause or with none the fence stays.
+   */
   async #reclaim(
     held: ExecutionLease,
     duration: Milliseconds,
   ): Promise<ExecutionLease | undefined> {
-    const now = storeNowOf(this.clock);
-    const reclaimed = await this.#leases.findOneAndUpdate(
-      liveHeldBy(held, now),
-      [
+    return this.connection.inTransaction(async ({ db, session }) => {
+      const now = storeNowOf(this.clock);
+      const reclaimed = await db
+        .collection<LeaseDocument>(Collections.ExecutionLeases)
+        .findOneAndUpdate(
+          liveHeldBy(held, now),
+          [
+            {
+              $set: {
+                token: { $add: [STORED_TOKEN, 1] },
+                yielded: false,
+                expiresAt: { $add: [now, duration] },
+                previousHolder: null,
+                previousToken: null,
+              },
+            },
+            DROP_OLD_NAMES,
+          ],
+          { returnDocument: "after", session },
+        );
+      if (reclaimed === null) return undefined;
+      const lease = leaseOf(reclaimed, duration, held);
+      await fencesOf(db).updateOne(
         {
-          $set: {
-            token: { $add: [STORED_TOKEN, 1] },
-            fencedThroughToken: reclaimedFence({ $add: [STORED_TOKEN, 1] }),
-            yielded: false,
-            expiresAt: { $add: [now, duration] },
-            previousHolder: null,
-            previousToken: null,
-          },
+          _id: treeIdOf(held.tenantId, held.rootExecutionId),
+          // an Immediate pause or a framework hold (`raisedFenceOnReclaim` of the core's SQLite store)
+          $or: [
+            { isExternallyPaused: true, externalPauseMode: "immediate" },
+            { holdReason: { $type: "string" } },
+          ],
         },
-        DROP_OLD_NAMES,
-      ],
-      { returnDocument: "after" },
-    );
-    return reclaimed === null ? undefined : leaseOf(reclaimed, duration, held);
+        [
+          {
+            $set: {
+              fencedThroughToken: { $max: [{ $ifNull: ["$fencedThroughToken", 0] }, lease.token] },
+            },
+          },
+        ],
+        { session },
+      );
+      return lease;
+    });
   }
 
   // every write below is one command the driver retries once; what its retry could not resolve is

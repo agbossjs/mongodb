@@ -1,4 +1,4 @@
-import { Clock, Injectable, type OnDestroy, type OnInit } from "@agboss/core";
+import { Clock, Injectable, type OnDestroy, type OnInit, AllowInProcessState } from "@agboss/core";
 import type { OnAbandon } from "@agboss/core/stores";
 import { DATABASE_SETTINGS, SchemaSetup, type ResolvedSettings } from "@agboss/core/stores";
 import { assertDriverInternals, closeClientBounded, dropSockets } from "./close-bounded.js";
@@ -84,7 +84,11 @@ function settingsOf(
  * by the container (`deps: [DATABASE_SETTINGS, Clock]`) or by a script or a test from its settings
  * (`new MongoConnection({ url })`). The DI token the MongoDB stores will name in their `deps`.
  */
-@Injectable({ deps: [DATABASE_SETTINGS, Clock] })
+@AllowInProcessState({
+  reason:
+    "the process holds its own client, its start promise and its settings: a connection is a per-process resource, never shared state between instances",
+})
+@Injectable({ deps: [DATABASE_SETTINGS, Clock], effect: "writes-db" })
 export class MongoConnection implements OnInit, OnDestroy, OnAbandon {
   /** The instance's client: every store's operations, every transaction's session. */
   readonly client: MongoClient;

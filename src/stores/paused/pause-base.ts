@@ -4,7 +4,14 @@ import {
   type PausedExecution,
   type PauseRecord,
 } from "@agboss/core";
-import { assertValidInstant, type PauseTransition, type PlannedNotice } from "@agboss/core/stores";
+import {
+  ActorShape,
+  assertValidInstant,
+  type PauseTransition,
+  type PlannedNotice,
+} from "@agboss/core/stores";
+import { guardedJson } from "../actors/actor-guard.js";
+import { readDocument } from "../unreadable.js";
 import type { Collection, Filter } from "mongodb";
 import { z } from "zod";
 import { Collections } from "../../connection/collections.js";
@@ -20,13 +27,19 @@ import {
   type PauseDocument,
 } from "./pause-documents.js";
 import { PAUSE_GUARDS, type PauseGuards } from "./pause-guards.js";
+import { guardedUpdate } from "./pause-actors.js";
 import { appendNotice } from "./pause-mailboxes.js";
 
 /** One thread's paused run: the run as JSON text (its non-finite numbers tagged) and its versions. */
 interface PausedDocument {
   _id: string;
+  /** What an erasure of a tenant or a thread selects the run by (#1471); the `_id` is these two, joined. */
+  tenantId: string;
+  threadId: string;
   runId: string;
   run: string;
+  /** The ids of the actors the run names (`actorIdsOf`), a multikey index: what an anonymisation reads. */
+  actorIds: string[];
   workflowVersion: string;
   configHash: string;
   pausedAt: Date;
@@ -99,11 +112,14 @@ export abstract class MongoPauseBase extends PausedExecutionRepository {
       const before = pauseOfDocument(found);
       const change = plan(before);
       if (change === undefined) return undefined;
-      const recorded = await pauses.updateOne(
-        { _id, ...guard },
+      const update = await guardedUpdate(
+        db,
+        session,
+        tenantId,
+        found,
         writtenFieldsOf(before, change.pause),
-        { session },
       );
+      const recorded = await pauses.updateOne({ _id, ...guard }, update, { session });
       if (recorded.matchedCount === 0) return undefined;
       await this.appendNotices(transaction, change.pause, change.notices);
       // a copy: the caller's own `at` and deadline instances are never inside what comes back
@@ -121,7 +137,7 @@ export abstract class MongoPauseBase extends PausedExecutionRepository {
   ): Promise<PausedExecution | undefined> {
     const found = await this.#paused.findOne({ _id: idOf(tenantId, threadId) });
     if (found === null) return undefined;
-    const stored = Paused.parse(found);
+    const stored = readDocument("paused run", found, Paused, { runId: "runId" });
     return {
       run: pausedRunOfJson(stored.run, { threadId, runId: stored.runId }),
       workflowVersion: stored.workflowVersion,
@@ -134,17 +150,29 @@ export abstract class MongoPauseBase extends PausedExecutionRepository {
     // an Invalid Date would be written as `null` and make the run unreadable on every later read
     for (const [index, pending] of run.pending.entries())
       assertValidInstant(pending.expiresAt, `pending[${String(index)}].expiresAt`, "paused run");
-    await this.#paused.replaceOne(
-      { _id: idOf(run.tenantId, run.threadId) },
-      {
-        runId: run.runId,
-        run: pausedRunJsonOf(run),
-        workflowVersion: paused.workflowVersion,
-        configHash: paused.configHash,
-        pausedAt: this.clock.now(),
-      },
-      { upsert: true },
-    );
+    // the guard's read and the write are one transaction (#1471): an anonymisation cannot slip between them
+    await this.connection.inTransaction(async ({ db, session }) => {
+      const guarded = await guardedJson(
+        { db, session },
+        run.tenantId,
+        ActorShape.PausedRun,
+        pausedRunJsonOf(run),
+      );
+      await db.collection<PausedDocument>(Collections.PausedExecutions).replaceOne(
+        { _id: idOf(run.tenantId, run.threadId) },
+        {
+          tenantId: run.tenantId,
+          threadId: run.threadId,
+          runId: run.runId,
+          run: guarded.text,
+          actorIds: [...guarded.ids],
+          workflowVersion: paused.workflowVersion,
+          configHash: paused.configHash,
+          pausedAt: this.clock.now(),
+        },
+        { upsert: true, session },
+      );
+    });
   }
 
   async deleteByTenantIdAndThreadId(tenantId: string, threadId: string): Promise<void> {

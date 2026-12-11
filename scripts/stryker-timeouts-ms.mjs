@@ -33,6 +33,9 @@ export const TIMEOUTS_MS = {
   migrations: 240_000,
   outcome: 120_000,
   "store-bound": 300_000,
+  builds: 120_000,
+  erasure: 120_000,
+  "execution-history": 120_000,
 };
 
 /**

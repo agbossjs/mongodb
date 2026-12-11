@@ -56,7 +56,10 @@ export class MongoQueueWatch implements ChildExecutionQueueWatch {
   readonly #stopped = new AbortController();
   #open: OpenStream | undefined;
   #generations = 0;
-  #reopening: Promise<void> | undefined;
+  /** Every reopen started, each after the ones before it (a loss during one's reap starts another): the close waits for them all. */
+  #reopening: Promise<unknown> = Promise.resolve();
+  /** The one close, once asked (a second `close()` returns it). */
+  #closing: Promise<void> | undefined;
   /** Cursors of streams dropped as dead, still to be killed on the server. */
   #orphans: Orphan[] = [];
 
@@ -79,11 +82,22 @@ export class MongoQueueWatch implements ChildExecutionQueueWatch {
     return watch;
   }
 
-  async close(): Promise<void> {
+  /**
+   * Stops the watch and kills its cursors. Every call returns the one close's promise (agbossjs/agboss#1348): a second call
+   * made while the first runs resolves only when the first has, never before the cursors are killed.
+   */
+  close(): Promise<void> {
+    this.#closing ??= this.#close();
+    return this.#closing;
+  }
+
+  async #close(): Promise<void> {
     this.#stopped.abort();
     const open = this.#open;
     this.#open = undefined;
     open?.beat.abort();
+    // every reopen under way, the ones a loss during another's reap started included (agbossjs/agboss#1254); the stop
+    // above ends the losses that would start more
     await this.#reopening;
     await this.#reap();
     if (open !== undefined) await this.#closeAndKill(open);
@@ -225,10 +239,8 @@ export class MongoQueueWatch implements ChildExecutionQueueWatch {
       ...open.cursors.map((cursor) => ({ ...cursor, generation: open.generation })),
     );
     void this.#closeStream(open);
-    // Stryker disable next-line BlockStatement: equivalent, a settled promise that `close` awaits is a no-op; the reset only drops the reference
-    this.#reopening = this.#reopen().finally(() => {
-      this.#reopening = undefined;
-    });
+    // a loss of the stream this reopen adopts, during its reap, starts a second reopen: the close waits for both
+    this.#reopening = Promise.all([this.#reopening, this.#reopen()]);
   }
 
   async #reopen(): Promise<void> {

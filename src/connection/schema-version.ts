@@ -1,6 +1,7 @@
 import type { Db } from "mongodb";
 import { z } from "zod";
 import { MongoSchemaMissingError, MongoSchemaTooNewError } from "../errors.js";
+import { MongoSchemaIncompatibleError } from "../schema-errors.js";
 import { Collections } from "./collections.js";
 import {
   DEFAULT_LEASE_WAIT,
@@ -26,15 +27,21 @@ export interface MongoMigration {
   readonly name: string;
 }
 
+/** The name of the baseline this package ships: the version document of a database it made names it. */
+export const BASELINE = "baseline_0_1_2";
+
 /**
- * The package's migrations, in order. Version 1 is the 0.1.1 baseline (agbossjs/agboss#1321c): every
- * collection and index, the ledger's mark, the checkpoints' `latest_by_step` index, the pauses'
- * deadline indexes and notices' collection, and a tree's cancel mark as the field
- * `cancelRequestedAt` of its lease document — what versions 1-4 of 0.1.0 made, squashed. 0.1.0 has
- * no users and no 0.1.0 database is migrated. Each store train that changes the schema adds the next
- * version, numbered when the train is cut; none is reserved ahead.
+ * The package's migrations, in order. Version 1 is the 0.1.2 baseline (agbossjs/agboss#1453, decision
+ * 24: a clean slate): every collection and index of the 0.1.2 schema, with no migration from the
+ * 0.1.1 database — which holds the baseline `baseline_0_1_1` and is refused with
+ * `MongoSchemaIncompatibleError` before anything is read or written. From 0.1.2 on, each store train
+ * that changes the schema adds the next version, numbered when the train is cut; none is reserved
+ * ahead.
  */
-export const MIGRATIONS: readonly MongoMigration[] = [{ version: 1, name: "baseline_0_1_1" }];
+export const MIGRATIONS: readonly MongoMigration[] = [{ version: 1, name: BASELINE }];
+
+/** The baseline a database made before the version document named its baseline holds: 0.1.1's. */
+const LEGACY_BASELINE = "baseline_0_1_1";
 
 /** The schema version this package needs: its newest migration's. */
 export const SCHEMA_VERSION = MIGRATIONS.reduce(
@@ -57,10 +64,15 @@ export const SCHEMA_DOCUMENT_ID = "agboss";
 interface SchemaDocument {
   _id: string;
   version: number;
+  /** The name of the first migration (the baseline) the database was made from. */
+  baseline?: string;
   migratedAt?: Date;
 }
 
-const Version = z.object({ version: z.number().int().min(0) });
+const Version = z.object({
+  version: z.number().int().min(0),
+  baseline: z.string().optional(),
+});
 
 const versionsOf = (db: Db) => db.collection<SchemaDocument>(Collections.SchemaVersion);
 
@@ -68,6 +80,19 @@ const versionsOf = (db: Db) => db.collection<SchemaDocument>(Collections.SchemaV
 export async function appliedVersionOf(db: Db): Promise<number | undefined> {
   const found = await versionsOf(db).findOne({ _id: SCHEMA_DOCUMENT_ID });
   return found === null ? undefined : Version.parse(found).version;
+}
+
+/**
+ * `MongoSchemaIncompatibleError` when the database was made from another baseline than this package's
+ * (a 0.1.1 database: its version document names none, or `baseline_0_1_1`): version 1 of 0.1.1 is no
+ * version 1 of this package, and nothing migrates it. A database never migrated passes.
+ */
+export async function assertSameBaseline(db: Db): Promise<void> {
+  const found = await versionsOf(db).findOne({ _id: SCHEMA_DOCUMENT_ID });
+  if (found === null) return;
+  const { baseline = LEGACY_BASELINE } = Version.parse(found);
+  if (baseline !== BASELINE)
+    throw new MongoSchemaIncompatibleError({ found: baseline, expected: BASELINE });
 }
 
 /** `MongoSchemaTooNewError` when `applied` is newer than this package's version. */
@@ -83,6 +108,7 @@ function refuseNewer(applied: number | undefined): void {
  */
 export async function checkSchema(db: Db): Promise<void> {
   await requireSimpleCollation(db);
+  await assertSameBaseline(db);
   const applied = await appliedVersionOf(db);
   refuseNewer(applied);
   if (applied === undefined || applied < SCHEMA_VERSION)
@@ -110,8 +136,12 @@ async function raiseVersion(db: Db): Promise<void> {
   const raise = () =>
     versionsOf(db).updateOne(
       { _id: SCHEMA_DOCUMENT_ID },
-      // Stryker disable next-line BooleanLiteral: equivalent, the server reads only that the operand is a boolean (`false` still stamps the date, server's current_date_node), which migratedAt's test asserts for `true`
-      { $max: { version: SCHEMA_VERSION }, $currentDate: { migratedAt: true } },
+      {
+        $max: { version: SCHEMA_VERSION },
+        $set: { baseline: BASELINE },
+        // Stryker disable next-line BooleanLiteral: equivalent, the server reads only that the operand is a boolean (`false` still stamps the date, server's current_date_node), which migratedAt's test asserts for `true`
+        $currentDate: { migratedAt: true },
+      },
       { upsert: true },
     );
   try {
@@ -145,6 +175,7 @@ export async function migrateSchema(
 ): Promise<SchemaMigration> {
   const { signal } = options;
   signal?.throwIfAborted();
+  await assertSameBaseline(db);
   const from = await appliedVersionOf(db);
   refuseNewer(from);
   if (isBehind(from) && options.allowLiveLeases !== true) await refuseLiveLeases(db);
@@ -178,6 +209,8 @@ export async function migrateAtStart(
   options: MigrateAtStartOptions = {},
 ): Promise<SchemaMigration> {
   const allowLiveLeases = options.allowLiveLeases === true;
+  // another release's database is refused before any lease is looked at or waited for
+  await assertSameBaseline(db);
   const from = await appliedVersionOf(db);
   // kept so a newer schema is refused before the lease look; `migrateSchema` refuses it too, and a
   // newer schema waits for nothing, so its removal is equivalent

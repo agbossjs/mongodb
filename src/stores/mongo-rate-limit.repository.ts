@@ -17,6 +17,9 @@ import {
   type BucketEntry,
   type SlotEntry,
 } from "./rate-limits/rate-limit-pipelines.js";
+import type { DataMap } from "@agboss/core";
+import { RATE_LIMIT_DATA_MAP } from "./erasure/data-maps-calls.js";
+import { erasingBy } from "./erasure/erase-by-map.js";
 
 interface SlotsDocument {
   _id: string;
@@ -57,8 +60,14 @@ const Pause = z.object({ pausedUntil: z.date() });
  *
  * Times are the framework `Clock`'s, as literals.
  */
-@Injectable({ deps: [MongoConnection, Clock, ApplicationContext] })
+@Injectable({ deps: [MongoConnection, Clock, ApplicationContext], effect: "writes-db" })
 export class MongoRateLimitRepository extends RateLimitRepository {
+  /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
+  static readonly dataMap: DataMap = RATE_LIMIT_DATA_MAP;
+
+  /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
+  readonly eraseData = erasingBy(() => this.connection, RATE_LIMIT_DATA_MAP);
+
   constructor(
     private readonly connection: MongoConnection,
     private readonly clock: Clock,

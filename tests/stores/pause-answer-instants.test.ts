@@ -4,7 +4,7 @@
  * refused before a sequence is drawn or an entry written.
  */
 import { StoreError } from "@agboss/core/stores";
-import type { Db } from "mongodb";
+import type { MongoConnection } from "../../src/index.js";
 import { describe, expect, it } from "vitest";
 import {
   markPauseAnswerNotTaken,
@@ -16,17 +16,24 @@ import { NINE } from "../support/pauses.js";
 
 const BAD = new Date(Number.NaN);
 
-/** A database that logs every `updateOne` and answers the sequence's counter. */
-function database(): { db: Db; updates: unknown[][] } {
+/** A database that logs every `updateOne`, answers the sequence's counter and has no actor rewrite. */
+function database(): { db: MongoConnection; updates: unknown[][] } {
   const updates: unknown[][] = [];
   const collection = {
     findOneAndUpdate: () => Promise.resolve({ value: 1 }),
+    // the actor write guard asks for the tenant's rewrites: none
+    findOne: () => Promise.resolve(null),
     updateOne: (...args: unknown[]) => {
       updates.push(args);
       return Promise.resolve({});
     },
   };
-  return { db: { collection: () => collection } as never, updates };
+  const db = { collection: () => collection };
+  const connection = {
+    db,
+    inTransaction: (work: (t: unknown) => unknown) => Promise.resolve(work({ db, session: {} })),
+  };
+  return { db: connection as never, updates };
 }
 
 const refusal = (field: string): Error =>
@@ -38,7 +45,7 @@ describe("the pause answer log's times", () => {
 
     await savePauseAnswer(db, "default", "root", answerOf("manager-17"));
 
-    const document = (updates[0]?.[1] as { $setOnInsert: { askedAt: Date; record: string } })
+    const document = (updates.at(-1)?.[1] as { $setOnInsert: { askedAt: Date; record: string } })
       .$setOnInsert;
     expect(document.askedAt).toStrictEqual(NINE);
     expect(JSON.parse(document.record)).toMatchObject({
@@ -52,7 +59,7 @@ describe("the pause answer log's times", () => {
 
     await markPauseAnswerNotTaken(db, "default", "root", answerOf("manager-17"));
 
-    expect(updates[0]?.[1]).toMatchObject({ $setOnInsert: { askedAt: NINE } });
+    expect(updates.at(-1)?.[1]).toMatchObject({ $setOnInsert: { askedAt: NINE } });
   });
 
   it.each([

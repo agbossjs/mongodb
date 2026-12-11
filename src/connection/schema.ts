@@ -2,6 +2,7 @@ import type { Db, Document, IndexDescription } from "mongodb";
 import { z } from "zod";
 import { MongoCollationNotSimpleError } from "../errors.js";
 import { Collections, type CollectionName } from "./collections.js";
+import { ascending, index, INDEXES_0_1_2 } from "./schema-indexes.js";
 import { createLedgerEntries } from "./ledger-mark.js";
 
 /**
@@ -16,21 +17,6 @@ import { createLedgerEntries } from "./ledger-mark.js";
  * collection, in one transaction (agbossjs/agboss#798): a start that finds the collection leaves it
  * alone — a mark missing there was deleted, and is never seeded again.
  */
-
-const ascending = (...fields: readonly string[]): Record<string, 1> =>
-  Object.fromEntries(fields.map((field) => [field, 1 as const]));
-
-const index = (
-  name: string,
-  key: Record<string, 1 | -1>,
-  unique = false,
-  partial?: Document,
-): IndexDescription => ({
-  name,
-  key,
-  ...(unique ? { unique: true } : {}),
-  ...(partial === undefined ? {} : { partialFilterExpression: partial }),
-});
 
 /** A pending pause's deadline field is a date: without the `$type`, null and missing ones would fill the index and sort first. */
 const pendingWith = (field: string): Document => ({
@@ -48,12 +34,19 @@ const expiryIndex = (): IndexDescription =>
  * Stryker leaves out of the score (agbossjs/mongodb#103).
  */
 const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescription[]>>> = {
+  ...INDEXES_0_1_2,
   // `deleteExpired` (#1317): the rows with a date; `null` is `Ttl.Forever`, never removed
   [Collections.FencedEffectMarks]: () => [expiryIndex()],
   [Collections.FencedKeyLocks]: () => [expiryIndex()],
   // the sweep's prune of the ledger's entries (agbossjs/agboss#771)
   [Collections.CostEntries]: () => [index("by_made_at", ascending("madeAt"))],
-  [Collections.FencedEffectResults]: () => [expiryIndex()],
+  // #1471: an erasure nulls the results of an owner, a thread and a root, each an `$or` branch with an index of its own
+  [Collections.FencedEffectResults]: () => [
+    expiryIndex(),
+    index("by_owner", ascending("tenantId", "ownerId")),
+    index("by_thread", ascending("tenantId", "threadId")),
+    index("by_root", ascending("tenantId", "rootExecutionId")),
+  ],
   [Collections.OutboundCalls]: () => [
     index("by_tree", ascending("tenantId", "rootExecutionId", "seq")),
     index("by_status", ascending("tenantId", "status", "seq")),
@@ -75,16 +68,30 @@ const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescr
   ],
   [Collections.ThreadStatusTransitions]: () => [
     index("by_thread", ascending("tenantId", "threadId", "seq"), true),
+    // an anonymisation reads the documents that name an actor by this (#1471): a multikey index on `actorIds`
+    index("by_actor", ascending("tenantId", "actorIds")),
   ],
   [Collections.Threads]: () => [
-    index("idle", ascending("workflow", "lastActiveAt"), false, { isSwept: false }),
+    index("idle", ascending("workflow", "lastActiveAt", "tenantId", "threadId"), false, {
+      isSwept: false,
+    }),
+    // #1471: an erasure deletes the threads of an owner and a thread by id
+    index("by_owner", ascending("tenantId", "owner")),
+    index("by_thread", ascending("tenantId", "threadId")),
   ],
-  [Collections.ExecutionScores]: () => [index("by_record", ascending("recordId"))],
+  [Collections.PausedExecutions]: () => [
+    // an erasure selects a run by its tenant and thread, an anonymisation by the actors it names (#1471)
+    index("by_thread", ascending("tenantId", "threadId")),
+    // an anonymisation reads the documents that name an actor by this (#1471): a multikey index on `actorIds`
+    index("by_actor", ascending("tenantId", "actorIds")),
+  ],
   [Collections.ExecutionSummaries]: () => [
     index("by_thread", ascending("tenantId", "threadId", "memory", "toSeq")),
   ],
   [Collections.PauseAnswers]: () => [
     index("by_tree", ascending("tenantId", "rootExecutionId", "askedAt", "seq")),
+    // an anonymisation reads the documents that name an actor by this (#1471): a multikey index on `actorIds`
+    index("by_actor", ascending("tenantId", "actorIds")),
   ],
   [Collections.ExecutionTreeKeys]: () => [
     index("by_tree", ascending("tenantId", "rootExecutionId")),
@@ -112,6 +119,14 @@ const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescr
     index("by_status", ascending("status", "seq")),
     index("by_channel", ascending("channel", "status", "seq")),
     index("by_assignee", ascending("assignees", "seq")),
+    // an anonymisation reads the documents that name an actor by this (#1471): a multikey index on `actorIds`
+    index("by_actor", ascending("tenantId", "actorIds")),
+    // #1492: the channel's due polls, in the order the scan reads them; only a pending pause with a
+    // scheduled poll (`$type: "date"`: a cleared poll is `null`, which `$exists: true` would match)
+    index("by_next_poll", ascending("nextPollAt", "tenantId", "pauseId"), false, {
+      status: "pending",
+      nextPollAt: { $type: "date" },
+    }),
     index("by_external_ref", ascending("externalRef", "seq"), false, {
       externalRef: { $exists: true },
     }),
@@ -120,17 +135,12 @@ const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescr
     index("due", ascending("isDead", "nextAttemptAt")),
     index("stale", ascending("isDead", "headWrittenAt")),
     index("by_pause", ascending("pauseId", "tenantId")),
+    // an anonymisation reads the documents that name an actor by this (#1471): a multikey index on `actorIds`
+    index("by_actor", ascending("tenantId", "actorIds")),
   ],
   [Collections.ChildExecutionQueue]: () => [
     index("by_claim", { status: 1, depth: -1, queuedAt: 1 }),
     index("by_tree", ascending("tenantId", "rootExecutionId")),
-  ],
-  [Collections.ExecutionHistory]: () => [
-    index("by_execution", ascending("executionId", "startedAt")),
-    index("by_thread", ascending("tenantId", "threadId", "startedAt")),
-    index("by_tenant_start", ascending("tenantId", "startedAt", "executionId")),
-    index("by_start", ascending("startedAt", "executionId")),
-    index("by_ended_at", ascending("endedAt")),
   ],
   [Collections.MeshRequests]: () => [index("by_expiry", ascending("expiresAt"))],
   // agbossjs/agboss#824: ListTasks (a caller's tasks, newest status first) and the retention sweep;
@@ -138,6 +148,10 @@ const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescr
   [Collections.A2ATasks]: () => [
     index("by_owner", { endpoint: 1, tenantId: 1, ownerId: 1, statusAt: -1, taskId: -1 }),
     index("by_endpoint", ascending("endpoint", "state", "statusAt")),
+    // #1471: an erasure reaches the tasks of an owner, of a context (thread) and of a task id, each an `$or` branch
+    index("by_tenant_owner", ascending("tenantId", "ownerId")),
+    index("by_context", ascending("tenantId", "contextId")),
+    index("by_task_id", ascending("tenantId", "taskId")),
   ],
   [Collections.A2AMessages]: () => [
     index("by_task", ascending("tenantId", "taskId")),
@@ -148,6 +162,9 @@ const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescr
   [Collections.A2ADirectMessages]: () => [
     index("by_in_flight", ascending("state", "expiresAt")),
     index("by_endpoint", ascending("endpoint", "state", "completedAt")),
+    // #1471: an erasure reaches the direct messages of an owner and of a context (thread)
+    index("by_tenant_owner", ascending("tenantId", "ownerId")),
+    index("by_context", ascending("tenantId", "contextId")),
   ],
   [Collections.Checkpoints]: () => [
     index("by_thread", { threadId: 1, namespace: 1, checkpointId: -1 }),

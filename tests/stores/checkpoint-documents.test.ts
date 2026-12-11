@@ -1,6 +1,6 @@
 /**
  * agbossjs/mongodb#104: how the checkpoint saver reads a config and a stored document, on values
- * given by hand (no server): the step a checkpoint is ordered by, the key and the filter a config
+ * given by hand (no server): the key and the filter a config
  * names, what a loaded checkpoint and its metadata must be to be read.
  */
 import {
@@ -16,33 +16,10 @@ import {
   listFilterOf,
   matchesMetadata,
   metadataOf,
-  stepOf,
   writeIndexOf,
 } from "../../src/stores/checkpoints/checkpoint-documents.js";
 
 const configurable = (fields: Record<string, unknown>) => ({ configurable: fields });
-
-describe("stepOf: the step a checkpoint is ordered by", () => {
-  it.each([
-    [{ step: 3 }, 3],
-    [{ step: 0 }, 0],
-    [{ step: -1 }, -1],
-    [{ step: 1.5 }, 1.5],
-  ])("%o is %i", (metadata, step) => {
-    expect(stepOf(metadata)).toBe(step);
-  });
-
-  it.each([
-    ["no metadata", undefined],
-    ["no step", {}],
-    ["a step that is a text", { step: "3" }],
-    ["a step that is NaN", { step: Number.NaN }],
-    ["a step that is infinite", { step: Number.POSITIVE_INFINITY }],
-    ["a step that is null", { step: null }],
-  ])("%s is -2", (_name, metadata) => {
-    expect(stepOf(metadata)).toBe(-2);
-  });
-});
 
 describe("keyOf: the key a config names", () => {
   it("tenant, thread, namespace and checkpoint id, as given", () => {

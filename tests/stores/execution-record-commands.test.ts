@@ -85,7 +85,7 @@ const WRITE = { now: NOW, context: undefined, expected: undefined } as never;
 const ID = "record-1";
 
 describe("completeUnlessInterrupted", () => {
-  it("reads the record's tree, writes the root's lease document and reads its marks, in the session", async () => {
+  it("reads the record's tree, writes the root's fence document and reads its marks, in the session", async () => {
     const { connection, log } = recording({ record: { tenantId: "default", runId: "run-1" } });
 
     await completeUnlessInterrupted(connection, ID, OUTCOME, WRITE);
@@ -99,7 +99,7 @@ describe("completeUnlessInterrupted", () => {
         { session: SESSION, projection: { tenantId: 1, runId: 1 } },
       ],
       [
-        Collections.ExecutionLeases,
+        Collections.TreeFences,
         "updateOne",
         { _id: tree },
         expect.arrayContaining([
@@ -107,7 +107,7 @@ describe("completeUnlessInterrupted", () => {
         ]),
         { upsert: true, session: SESSION },
       ],
-      [Collections.ExecutionLeases, "findOne", { _id: tree }, { session: SESSION }],
+      [Collections.TreeFences, "findOne", { _id: tree }, { session: SESSION }],
     ]);
   });
 
@@ -135,7 +135,7 @@ describe("completeUnlessInterrupted", () => {
     expect(written?.[4]).toStrictEqual({
       session: SESSION,
       returnDocument: "after",
-      projection: { tenantId: 1, threadId: 1 },
+      projection: { tenantId: 1, threadId: 1, runId: 1 },
     });
   });
 
@@ -147,7 +147,7 @@ describe("completeUnlessInterrupted", () => {
 
     await completeUnlessInterrupted(connection, ID, OUTCOME, WRITE);
 
-    expect(log.map((one) => one[0])).not.toContain(Collections.ExecutionLeases);
+    expect(log.map((one) => one[0])).not.toContain(Collections.TreeFences);
     expect(log.map((one) => one[1])).toContain("findOneAndUpdate");
   });
 });

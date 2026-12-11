@@ -21,7 +21,7 @@ import {
   type OutputOf,
 } from "@agboss/core";
 import { Text } from "@agboss/core/dto";
-import { hours, usd, type Usd } from "@agboss/core/units";
+import { hours, seconds, usd, type Usd } from "@agboss/core/units";
 import { MongoDriver } from "../../../src/index.js";
 
 /**
@@ -43,7 +43,9 @@ export class StopSummaryDto {
 /** The held steps: until the signal aborts they wait. */
 @Action({
   name: "stop-hold-action",
+  effect: "read-only",
   description: "Holds its step until the run is stopped",
+  timeout: seconds(60),
   input: { item: ItemDto },
   output: ItemDto,
   deps: [ExecutionContext],
@@ -85,7 +87,9 @@ export class StopBatchStart {}
 
 @Action({
   name: "stop-summary-action",
+  effect: "read-only",
   description: "Names what was checked",
+  timeout: seconds(30),
   input: { results: listOf(ItemDto) },
   output: StopSummaryDto,
 })

@@ -144,4 +144,14 @@ describe("directMessageOf: a document is read back as the record it was written 
     expect(failure).toThrow("m-1");
     expect(failure).not.toThrow("secret-text");
   });
+
+  it("a document that is no message is unreadable, naming what it is and its message id, never its value", () => {
+    const failure = (): unknown =>
+      directMessageOf({ ...documentOf(), requestHash: 17, skill: "secret-skill" });
+
+    expect(failure).toThrow("a stored a2a direct message is not readable");
+    expect(failure).toThrow("messageId m-1");
+    expect(failure).toThrow("requestHash");
+    expect(failure).not.toThrow("secret-skill");
+  });
 });

@@ -3,6 +3,7 @@
  * the server's error reply that proves nothing was applied is known; every other error after the
  * send is `StoreError.OutcomeUnknown` (source `Transport`, the error its cause).
  */
+import { ErasureInProgressError } from "@agboss/core";
 import { StoreOutcomeSource, StoreError } from "@agboss/core/stores";
 import {
   MongoNetworkError,
@@ -81,6 +82,13 @@ describe("agbossjs/mongodb#76: the write classifier is a whitelist", () => {
     const unknown = writeErrorOf("op", new Error("x"));
 
     expect(writeErrorOf("other", unknown)).toBe(unknown);
+  });
+
+  it("an error the framework raised (an erasure in progress, an erased tree) is the caller's as it is, never unknown", () => {
+    const refused = new ErasureInProgressError();
+
+    expect(writeErrorOf("claimExecutionId", refused)).toBe(refused);
+    expect(writeErrorOf("claimExecutionId", refused, true)).toBe(refused);
   });
 });
 

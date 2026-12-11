@@ -17,7 +17,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Collections, MongoExecutionLeaseRepository } from "../../src/index.js";
 import { idOf } from "../../src/stores/keys.js";
 import { liftPause, markPause, markStop } from "../../src/stores/lease-marks.js";
-import { orSeed, seedStages } from "../../src/stores/lease-seed.js";
+import { orSeed, seedStages } from "../../src/stores/tree-fence.js";
 import { recordTransitionOf, transitionOfDocument } from "../../src/stores/status-log.js";
 import { literal } from "../../src/stores/store-time.js";
 import { TestApplicationContext } from "../support/application-context.js";
@@ -208,7 +208,9 @@ describe("the marks' updates", () => {
 
       await markPause({ db, session: SESSION }, TREE, request, write);
 
-      const stages = log[0]?.[3] as { $set: Record<string, unknown> }[];
+      // an Immediate pause first writes the root's lease (to read its token under the lock), then the fence
+      const fence = log.find((one) => one[0] === Collections.TreeFences);
+      const stages = fence?.[3] as { $set: Record<string, unknown> }[];
       expect(stages.at(-1)).toStrictEqual({
         $set: {
           isExternallyPaused: true,
@@ -226,7 +228,7 @@ describe("the marks' updates", () => {
             ],
           },
           fencedThroughToken: isImmediate
-            ? { $max: [{ $ifNull: ["$fencedThroughToken", 0] }, "$token"] }
+            ? { $max: [{ $ifNull: ["$fencedThroughToken", 0] }, 0] }
             : "$fencedThroughToken",
         },
       });
@@ -241,7 +243,7 @@ describe("the marks' updates", () => {
     await liftPause({ db: without.db, session: undefined }, TREE, write);
 
     const command = [
-      Collections.ExecutionLeases,
+      Collections.TreeFences,
       "updateOne",
       { _id: ID, isExternallyPaused: true },
       {
@@ -329,7 +331,7 @@ describe("a mark with no history document is one command, an unknown outcome nam
     ],
     [
       "requestPause",
-      (l: MongoExecutionLeaseRepository) => l.requestPause(TREE, { mode: InterruptMode.Immediate }),
+      (l: MongoExecutionLeaseRepository) => l.requestPause(TREE, { mode: InterruptMode.AfterStep }),
     ],
     ["unpause", (l: MongoExecutionLeaseRepository) => l.unpause(TREE)],
     ["syncClusterLease", (l: MongoExecutionLeaseRepository) => l.syncClusterLease(LEASE)],
@@ -429,20 +431,16 @@ describe("the cluster mirror", () => {
   });
 });
 
-describe("the seed of a tree's lease document", () => {
-  it("is a released, expired lease of nobody at token 0, never over what is there", () => {
-    const [stage] = seedStages(TREE);
-
-    expect(stage).toStrictEqual({
-      $set: expect.objectContaining({
-        holderInstanceId: orSeed("holderInstanceId", literal("")),
-        released: orSeed("released", true),
-        yielded: orSeed("yielded", false),
-        superseded: orSeed("superseded", false),
-        finished: orSeed("finished", false),
-        expiresAt: orSeed("expiresAt", new Date(0)),
-      }),
-    });
+describe("the seed of a tree's fence document", () => {
+  it("is the tree's key only, never over what is there, and no lease", () => {
+    expect(seedStages(TREE)).toStrictEqual([
+      {
+        $set: {
+          tenantId: orSeed("tenantId", literal(TREE.tenantId)),
+          rootExecutionId: orSeed("rootExecutionId", literal(TREE.rootExecutionId)),
+        },
+      },
+    ]);
   });
 });
 

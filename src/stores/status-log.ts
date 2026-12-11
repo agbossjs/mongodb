@@ -4,10 +4,11 @@ import {
   type NewStatusTransition,
   type ThreadStatusTransition,
 } from "@agboss/core";
-import type { StatusContext } from "@agboss/core/stores";
+import { ActorShape, type StatusContext } from "@agboss/core/stores";
 import type { ClientSession, Db } from "mongodb";
 import { z } from "zod";
 import { Collections } from "../connection/collections.js";
+import { guardedActors } from "./actors/actor-guard.js";
 import { idOf } from "./keys.js";
 
 /**
@@ -39,6 +40,8 @@ export interface TransitionDocument {
   trigger: StatusTrigger;
   reason?: string;
   actor?: string;
+  /** The actor again, as an array: a multikey index an anonymisation finds the document by (#1471). */
+  actorIds?: string[];
   leaseToken?: number;
   at: Date;
 }
@@ -177,8 +180,16 @@ export async function appendStatus(
   next: NewStatusTransition,
   at: Date,
 ): Promise<ThreadStatusTransition | undefined> {
-  const written = transitionOf(next, await lastOf(db, session, next), at);
-  if (written === undefined) return undefined;
+  const made = transitionOf(next, await lastOf(db, session, next), at);
+  if (made === undefined) return undefined;
+  // an anonymised actor is never written back (#1471); a change with no actor has nothing to guard
+  const actor = await guardedActors(
+    { db, session },
+    made.tenantId,
+    ActorShape.Transition,
+    made.actor,
+  );
+  const written = actor === undefined ? made : { ...made, actor };
   await transitionsOf(db).insertOne(
     {
       _id: idOf(written.tenantId, written.threadId, written.seq),
@@ -189,7 +200,7 @@ export async function appendStatus(
       toStatus: written.toStatus,
       trigger: written.trigger,
       ...(written.reason === undefined ? {} : { reason: written.reason }),
-      ...(written.actor === undefined ? {} : { actor: written.actor }),
+      ...(written.actor === undefined ? {} : { actor: written.actor, actorIds: [written.actor] }),
       ...(written.leaseToken === undefined ? {} : { leaseToken: written.leaseToken }),
       at: written.at,
     },

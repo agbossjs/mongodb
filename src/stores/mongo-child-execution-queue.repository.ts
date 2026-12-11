@@ -9,6 +9,7 @@ import {
   LogLevel,
   type ChildExecutionEnd,
   type ChildExecutionQueueCounts,
+  type ChildClaimEligibility,
   type ChildExecutionQueueWatch,
   type QueuedChildExecution,
 } from "@agboss/core";
@@ -20,10 +21,16 @@ import {
   childOf,
   Depth,
   DEPTH,
+  eligibleFor,
+  queuedWriteOf,
   UNSET,
   type QueuedDocument,
 } from "./child-queue/child-queue-documents.js";
 import { MongoQueueWatch } from "./queue-watch.js";
+import type { DataMap } from "@agboss/core";
+import { CHILD_QUEUE_DATA_MAP } from "./erasure/data-maps-trees.js";
+import { erasingBy } from "./erasure/erase-by-map.js";
+import { assertNotErased } from "./erasure/erasure-guard.js";
 
 /**
  * `ChildExecutionQueueRepository` on MongoDB (#333 PR 2, agbossjs/agboss#527): one document per
@@ -43,8 +50,14 @@ import { MongoQueueWatch } from "./queue-watch.js";
  *
  * Times are the framework clock's.
  */
-@Injectable({ deps: [MongoConnection, Clock, ApplicationContext, Logger] })
+@Injectable({ deps: [MongoConnection, Clock, ApplicationContext, Logger], effect: "writes-db" })
 export class MongoChildExecutionQueueRepository extends ChildExecutionQueueRepository {
+  /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
+  static readonly dataMap: DataMap = CHILD_QUEUE_DATA_MAP;
+
+  /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
+  readonly eraseData = erasingBy(() => this.connection, CHILD_QUEUE_DATA_MAP);
+
   constructor(
     private readonly connection: MongoConnection,
     private readonly clock: Clock,
@@ -63,47 +76,22 @@ export class MongoChildExecutionQueueRepository extends ChildExecutionQueueRepos
   }
 
   async saveIfAbsent(child: QueuedChildExecution): Promise<boolean> {
-    const { tenantId, executionId, rootExecutionId, parentExecutionId, rootWorkflow } = child;
-    const queued = {
-      ...{ tenantId, executionId, rootExecutionId, parentExecutionId, rootWorkflow },
-      ...{ workflow: child.workflow, depth: child.depth, run: child.run, queuedAt: child.queuedAt },
-      status: ExecutionRecordStatus.Queued,
-    };
-    const again = [
-      { status: ExecutionRecordStatus.Paused },
-      ...(child.claimedAt === undefined
-        ? []
-        : [{ status: ExecutionRecordStatus.Running, claimedAt: child.claimedAt }]),
-    ];
-    // where it may run (#1286): kept as the save names it, a stale one of an earlier queueing cleared
-    const placement = {
-      placement: child.placement,
-      excludeInstanceId: child.excludeInstanceId,
-    };
-    const unsetPlacement = Object.entries(placement).flatMap(([field, value]) =>
-      value === undefined ? [[field, UNSET] as const] : [],
-    );
+    const { tenantId, executionId, rootExecutionId } = child;
+    const { again, update } = queuedWriteOf(child);
     try {
-      await this.#queue.updateOne(
-        { _id: idOf(tenantId, executionId), $or: again },
-        {
-          $set: {
-            ...queued,
-            ...(child.placement === undefined ? {} : { placement: child.placement }),
-            ...(child.excludeInstanceId === undefined
-              ? {}
-              : { excludeInstanceId: child.excludeInstanceId }),
-          },
-          $unset: {
-            instanceId: UNSET,
-            claimedAt: UNSET,
-            endedAt: UNSET,
-            failure: UNSET,
-            ...Object.fromEntries(unsetPlacement),
-          },
-        },
-        { upsert: true },
-      );
+      // the erased check and the write are one transaction (#1471, D25): an erased tree queues no child
+      await this.connection.inTransaction(async ({ db, session }) => {
+        await assertNotErased(
+          db,
+          session,
+          { tenantId, rootExecutionId },
+          "childQueue.saveIfAbsent",
+        );
+        await this.#queue.updateOne({ _id: idOf(tenantId, executionId), $or: again }, update, {
+          upsert: true,
+          session,
+        });
+      });
       return true;
     } catch (error) {
       // queued already, or running under another claim: not this call's to queue
@@ -137,7 +125,9 @@ export class MongoChildExecutionQueueRepository extends ChildExecutionQueueRepos
     return found === null ? undefined : childOf(found);
   }
 
-  async claimFirstByStatusQueuedOrderByDepthDesc(): Promise<QueuedChildExecution | undefined> {
+  async claimFirstByStatusQueuedOrderByDepthDesc(
+    eligibility?: ChildClaimEligibility,
+  ): Promise<QueuedChildExecution | undefined> {
     const claimed = await this.#queue.findOneAndUpdate(
       {
         status: ExecutionRecordStatus.Queued,
@@ -145,6 +135,8 @@ export class MongoChildExecutionQueueRepository extends ChildExecutionQueueRepos
         // and a child this instance queued itself for `OtherWorker`
         placement: { $ne: ChildPlacement.IsolatedWorker },
         excludeInstanceId: { $ne: this.applicationContext.instanceId },
+        // what the claiming build may continue (#1465), decided in this one atomic claim
+        ...eligibleFor(eligibility),
       },
       {
         $set: {
@@ -162,9 +154,16 @@ export class MongoChildExecutionQueueRepository extends ChildExecutionQueueRepos
   }
 
   /** The queued `IsolatedWorker` children, the deepest first, then the longest waiting. */
-  async findQueuedIsolatedWorkerChildren(limit: number): Promise<readonly QueuedChildExecution[]> {
+  async findQueuedIsolatedWorkerChildren(
+    limit: number,
+    eligibility?: ChildClaimEligibility,
+  ): Promise<readonly QueuedChildExecution[]> {
     const found = await this.#queue
-      .find({ status: ExecutionRecordStatus.Queued, placement: ChildPlacement.IsolatedWorker })
+      .find({
+        status: ExecutionRecordStatus.Queued,
+        placement: ChildPlacement.IsolatedWorker,
+        ...eligibleFor(eligibility),
+      })
       .sort({ depth: -1, queuedAt: 1 })
       .limit(limit)
       .toArray();
@@ -175,12 +174,14 @@ export class MongoChildExecutionQueueRepository extends ChildExecutionQueueRepos
   async claimIsolatedWorkerByTenantIdAndExecutionId(
     tenantId: string,
     executionId: string,
+    eligibility?: ChildClaimEligibility,
   ): Promise<QueuedChildExecution | undefined> {
     const claimed = await this.#queue.findOneAndUpdate(
       {
         _id: idOf(tenantId, executionId),
         status: ExecutionRecordStatus.Queued,
         placement: ChildPlacement.IsolatedWorker,
+        ...eligibleFor(eligibility),
       },
       {
         $set: {

@@ -112,4 +112,27 @@ describe("agbossjs/agboss#906 D4: MongoDB paused runs", () => {
     expect(error.cause).toBeInstanceOf(Error);
     expect((error.cause as Error).message).not.toContain(SECRET);
   });
+
+  it("a stored document that is no paused run at all is refused by its run id and the field that failed", async () => {
+    const { db } = connectionTo(database.url());
+    await db
+      .collection<{ _id: string; [field: string]: unknown }>(Collections.PausedExecutions)
+      .replaceOne(
+        { _id: idOf("acme", "thread-1") },
+        {
+          runId: "run-1",
+          run: "{}",
+          workflowVersion: 7,
+          configHash: "hash",
+          pausedAt: new Date(0),
+        },
+        { upsert: true },
+      );
+
+    const error = await failureOf();
+
+    expect(error.message).toContain("a stored paused run is not readable");
+    expect(error.message).toContain("runId run-1");
+    expect(error.message).toContain("the field(s) workflowVersion");
+  });
 });

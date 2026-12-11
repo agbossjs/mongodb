@@ -102,8 +102,8 @@ export function tenantFilter(tenantId: string, filter: PauseFilter): Filter<Paus
  * What lies past `after` in the scan's order `(field, tenantId, pauseId)` (#942, #1070): the keyset,
  * so pauses nobody can move are passed and never read again within one sweep.
  */
-function pastKeyset(
-  field: "expiresAt" | "remindAt" | "askedAt",
+export function pastKeyset(
+  field: "expiresAt" | "remindAt" | "askedAt" | "nextPollAt",
   after: PauseScanAfter | undefined,
 ): Filter<PauseDocument> {
   if (after === undefined) return {};

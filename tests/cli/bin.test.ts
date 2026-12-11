@@ -38,7 +38,7 @@ describe("agbossjs/agboss#891 AC1: the agboss-mongodb bin (a Kubernetes Job)", (
       (error: unknown) => error,
     );
 
-    expect(first.stdout).toBe(`applied 0001_baseline_0_1_1 (${database})\n`);
+    expect(first.stdout).toBe(`applied 0001_baseline_0_1_2 (${database})\n`);
     expect(second.stdout).toBe(`nothing to apply: ${database} is at version 1\n`);
     expect(usage).toMatchObject({
       code: 2,
@@ -53,8 +53,8 @@ describe("agbossjs/agboss#891 AC1: the agboss-mongodb bin (a Kubernetes Job)", (
     const byEnvAgain = await run("node", [BIN, "migrate"], { env });
     const byFlag = await run("node", [BIN, "migrate", `--database=${fromFlag}`], { env });
 
-    expect(byEnv.stdout).toBe(`applied 0001_baseline_0_1_1 (${fromEnv})\n`);
+    expect(byEnv.stdout).toBe(`applied 0001_baseline_0_1_2 (${fromEnv})\n`);
     expect(byEnvAgain.stdout).toBe(`nothing to apply: ${fromEnv} is at version 1\n`);
-    expect(byFlag.stdout).toBe(`applied 0001_baseline_0_1_1 (${fromFlag})\n`);
+    expect(byFlag.stdout).toBe(`applied 0001_baseline_0_1_2 (${fromFlag})\n`);
   });
 });

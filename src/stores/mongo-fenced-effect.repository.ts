@@ -6,8 +6,10 @@ import {
   type IdempotencyRunOutcome,
   type StoreDescriptor,
   type FencedEffectWork,
+  AllowInProcessState,
 } from "@agboss/core";
 import { effectKeyIdentityOf, type EffectKey } from "@agboss/core/stores";
+import { selfOf } from "../connection/watch-client.js";
 import { withAmbientTransaction } from "../connection/ambient.js";
 import type { ClientSession, Collection } from "mongodb";
 import { Collections } from "../connection/collections.js";
@@ -23,6 +25,9 @@ import {
   type ResultDocument,
 } from "./fenced-effects/result-documents.js";
 import { assertKeyAtEntry, previousIdOf } from "./key-entry.js";
+import type { DataMap } from "@agboss/core";
+import { FENCED_EFFECT_DATA_MAP } from "./erasure/data-maps-calls.js";
+import { erasingBy } from "./erasure/erase-by-map.js";
 
 /**
  * `FencedEffectRepository<MongoTransaction>` on MongoDB (#500, agbossjs/agboss#527): each scope's
@@ -43,16 +48,34 @@ import { assertKeyAtEntry, previousIdOf } from "./key-entry.js";
  * the guarantee. Mind `transactionLifetimeLimitSeconds` (60 s by default): a long work aborts.
  * Listed with `MongoExecutionLeaseRepository`, whose leases it checks.
  */
-@Injectable({ deps: [MongoConnection, StoreClock] })
+@AllowInProcessState({
+  reason:
+    "calls of one instance on one key run in call order (local-order.ts): a per-process queue, the guarantee across instances is the transaction",
+})
+@Injectable({ deps: [MongoConnection, StoreClock], effect: "writes-db" })
 export class MongoFencedEffectRepository extends FencedEffectRepository {
+  /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
+  static readonly dataMap: DataMap = FENCED_EFFECT_DATA_MAP;
+
+  /** Executes the data map's erasure for the scope (agbossjs/agboss#1471). */
+  readonly eraseData = erasingBy(() => this.connection, FENCED_EFFECT_DATA_MAP);
+
   /** One transactional backend with the other MongoDB stores (agbossjs/agboss#526). */
   static override readonly store: StoreDescriptor = { backend: "mongodb" };
 
+  /**
+   * The connection itself, never the effect guard's proxy of it (#1459): this store is called from a step's body (it is the
+   * `runOnce`'s own, fenced) and the guard refuses a call of the connection made there, where the store's own `inTransaction`
+   * is made before the effect's callback begins.
+   */
+  private readonly connection: MongoConnection;
+
   constructor(
-    private readonly connection: MongoConnection,
+    connection: MongoConnection,
     private readonly clock: StoreClock,
   ) {
     super();
+    this.connection = selfOf(connection);
   }
 
   get #results(): Collection<ResultDocument> {

@@ -26,6 +26,7 @@ import {
   type ResultDocument,
 } from "../../src/stores/fenced-effects/result-documents.js";
 import type { LeaseDocument } from "../../src/stores/lease-documents.js";
+import { fencesOf, type FenceDocument } from "../../src/stores/tree-fence.js";
 
 /**
  * Broken cancel fences (agbossjs/agboss#909, #1117): each breaks one rule the contract and the
@@ -37,7 +38,7 @@ export type CancelCheck = (db: Db, session: ClientSession, key: EffectKey) => Pr
 
 const leasesOf = (db: Db) => db.collection<LeaseDocument>(Collections.ExecutionLeases);
 
-const refuseIfMarked = async (key: EffectKey, marked: Promise<LeaseDocument | null>) => {
+const refuseIfMarked = async (key: EffectKey, marked: Promise<FenceDocument | null>) => {
   if (!key.isCompensation && (await marked)?.cancelRequestedAt !== undefined)
     throw cancelFencedOf(key);
 };
@@ -54,7 +55,7 @@ export const readOnly: CancelCheck = (db, session, key) => {
   const tree = cancelTreeOf(key);
   return refuseIfMarked(
     key,
-    leasesOf(db).findOne({ _id: treeIdOf(tree.tenantId, tree.rootExecutionId) }, { session }),
+    fencesOf(db).findOne({ _id: treeIdOf(tree.tenantId, tree.rootExecutionId) }, { session }),
   );
 };
 
@@ -63,7 +64,7 @@ export const outsideTransaction: CancelCheck = (db, _session, key) => {
   const tree = cancelTreeOf(key);
   return refuseIfMarked(
     key,
-    leasesOf(db).findOne({ _id: treeIdOf(tree.tenantId, tree.rootExecutionId) }),
+    fencesOf(db).findOne({ _id: treeIdOf(tree.tenantId, tree.rootExecutionId) }),
   );
 };
 
@@ -133,7 +134,7 @@ export class ReplacingAcquireLeases extends MongoExecutionLeaseRepository {
   ): Promise<ExecutionLease | undefined> {
     const taken = await super.acquire(tenantId, rootExecutionId, duration);
     if (taken !== undefined)
-      await leasesOf(this.mongo.db).updateOne(
+      await fencesOf(this.mongo.db).updateOne(
         { _id: treeIdOf(tenantId, rootExecutionId) },
         { $unset: { cancelRequestedAt: "" } },
       );
@@ -143,7 +144,7 @@ export class ReplacingAcquireLeases extends MongoExecutionLeaseRepository {
 
 /** A retention that lifts the marks older than its cutoff, by age alone (the rule #1117 removed). */
 async function liftOld(db: Db, cutoff: Date): Promise<void> {
-  await leasesOf(db).updateMany(
+  await fencesOf(db).updateMany(
     { cancelRequestedAt: { $lt: cutoff } },
     { $unset: { cancelRequestedAt: "" } },
   );
@@ -194,8 +195,20 @@ export class SeedIsALeaseLeases extends MongoExecutionLeaseRepository {
   override async requestCancel(tree: ExecutionTree): Promise<void> {
     await super.requestCancel(tree);
     await leasesOf(this.mongo.db).updateOne(
-      { _id: treeIdOf(tree.tenantId, tree.rootExecutionId), token: 0 },
-      { $set: { token: 1 } },
+      { _id: treeIdOf(tree.tenantId, tree.rootExecutionId) },
+      {
+        $setOnInsert: {
+          ...tree,
+          holderInstanceId: "",
+          token: 1,
+          expiresAt: new Date(0),
+          released: true,
+          yielded: false,
+          superseded: false,
+          finished: false,
+        },
+      },
+      { upsert: true },
     );
   }
 }
