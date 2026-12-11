@@ -13,7 +13,7 @@
  */
 import { StoreClock, StoreTimeSource } from "@agboss/core";
 import { minutes } from "@agboss/core/units";
-import { MongoClient, type Db } from "mongodb";
+import { MongoClient, MongoNetworkError, type Db } from "mongodb";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
@@ -48,20 +48,57 @@ async function membersOf(client: MongoClient): Promise<{ name: string; stateStr:
 const memberClient = (name: string): MongoClient =>
   new MongoClient(`mongodb://${name}/?directConnection=true`);
 
-/** Stops replication on every secondary (`alwaysOn`), or lets it run again on every member (`off`). */
-async function replicationOnSecondaries(
-  client: MongoClient,
-  mode: "alwaysOn" | "off",
+/** Sends `command` to the member `name` on a direct client of its own. */
+async function onMember(name: string, command: Record<string, unknown>): Promise<void> {
+  const direct = memberClient(name);
+  try {
+    await direct.db("admin").command(command);
+  } finally {
+    await direct.close();
+  }
+}
+
+/**
+ * Sends `command` to the member `name`, again while the member closes the connection: a member
+ * that enters ROLLBACK (the old primary, whose unreplicated writes the new primary has not) closes
+ * every client connection with a command in flight — `MongoNetworkError: connection 1 to … closed`
+ * (CI of the 0.1.2 release candidate). A harness command, never a store's; it answers once the
+ * member is out of ROLLBACK.
+ */
+async function onMemberThroughRollback(
+  name: string,
+  command: Record<string, unknown>,
 ): Promise<void> {
-  for (const member of await membersOf(client)) {
-    if (mode === "alwaysOn" && member.stateStr !== "SECONDARY") continue;
-    const secondary = memberClient(member.name);
+  for (let attempt = 1; ; attempt += 1) {
     try {
-      await secondary.db("admin").command({ configureFailPoint: "stopReplProducer", mode });
-    } finally {
-      await secondary.close();
+      await onMember(name, command);
+      return;
+    } catch (error) {
+      if (!(error instanceof MongoNetworkError) || attempt >= 20) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 500));
     }
   }
+}
+
+const STOP_REPLICATION = { configureFailPoint: "stopReplProducer", mode: "alwaysOn" } as const;
+const RESUME_REPLICATION = { configureFailPoint: "stopReplProducer", mode: "off" } as const;
+
+/**
+ * Stops replication on every secondary, returning their names: the members whose fail point
+ * `resumeReplication` turns off. The primary is not among them: after its step-down it is the old
+ * primary, rolling back at a moment of its own, and the test sends it nothing.
+ */
+async function stopReplicationOnSecondaries(client: MongoClient): Promise<string[]> {
+  const secondaries = (await membersOf(client))
+    .filter((member) => member.stateStr === "SECONDARY")
+    .map((member) => member.name);
+  for (const name of secondaries) await onMember(name, STOP_REPLICATION);
+  return secondaries;
+}
+
+/** Lets replication run again on the members `stopReplicationOnSecondaries` stopped. */
+async function resumeReplication(members: readonly string[]): Promise<void> {
+  for (const name of members) await onMemberThroughRollback(name, RESUME_REPLICATION);
 }
 
 /** Forces the primary to step down (for 60 s it is not elected again). */
@@ -95,17 +132,14 @@ const Config = z.object({
   config: z.object({ members: z.array(z.object({ host: z.string(), priority: z.number() })) }),
 });
 
-/** Sends `command` to every member but the primary, ignoring a member that refuses it. */
+/**
+ * Sends `command` to every member, each on its own: a member that refuses it (a primary refuses
+ * replSetFreeze; a member being elected may not answer yet) never keeps it from the others, and a
+ * member that closes the connection while it rolls back is asked again.
+ */
 async function toEveryMember(client: MongoClient, command: Record<string, unknown>): Promise<void> {
   for (const member of await membersOf(client).catch(() => [])) {
-    const direct = memberClient(member.name);
-    try {
-      await direct.db("admin").command(command);
-    } catch {
-      // a primary refuses replSetFreeze; a member being elected may not answer yet
-    } finally {
-      await direct.close();
-    }
+    await onMemberThroughRollback(member.name, command).catch(() => undefined);
   }
 }
 
@@ -115,7 +149,7 @@ async function toEveryMember(client: MongoClient, command: Record<string, unknow
  * this one see no election of their own.
  */
 async function healed(client: MongoClient): Promise<void> {
-  await replicationOnSecondaries(client, "off").catch(() => undefined);
+  await toEveryMember(client, RESUME_REPLICATION);
   await toEveryMember(client, { replSetFreeze: 0 });
   const { members: configured } = Config.parse(
     await client.db("admin").command({ replSetGetConfig: 1 }),
@@ -196,7 +230,7 @@ describe("agbossjs/agboss#527 AC3: a lease across a failover", () => {
     const zombie = new OneMemberConnection({ url: database.url() });
     const other = await openConnection(database.url());
     try {
-      await replicationOnSecondaries(admin, "alwaysOn");
+      await stopReplicationOnSecondaries(admin);
       const first = await leasesOn(zombie, "instance-1").acquire("default", "w1-tree", minutes(5));
       const old = await stepDownPrimary(admin);
       await newPrimaryOtherThan(admin, old);
@@ -217,11 +251,12 @@ describe("agbossjs/agboss#527 AC3: a lease across a failover", () => {
     const holder = await openConnection(database.url());
     const other = await openConnection(database.url());
     try {
-      await replicationOnSecondaries(admin, "alwaysOn");
+      const stopped = await stopReplicationOnSecondaries(admin);
       const taking = leasesOn(holder, "instance-1").acquire("default", "majority-tree", minutes(5));
       const old = await stepDownPrimary(admin);
       await newPrimaryOtherThan(admin, old);
-      await replicationOnSecondaries(admin, "off");
+      // the secondaries only: the old primary is rolling back the take it alone had
+      await resumeReplication(stopped);
       const first = await taking;
       const second = await leasesOn(other, "instance-2").acquire(
         "default",
