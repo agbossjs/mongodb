@@ -481,11 +481,11 @@ host too:
 
 ```sh
 docker network create agboss-mongo
-docker run -d --name agboss-mongo-rs1 --network agboss-mongo --cpus 0.5 --memory 512m \
+docker run -d --name agboss-mongo-rs1 --network agboss-mongo --cpus 0.5 --memory 2g \
   -p 127.0.0.1:57017-57020:57017-57020 mongo:7 mongod --replSet rs0 --port 57017 --bind_ip_all \
   --wiredTigerCacheSizeGB 0.25 --setParameter enableTestCommands=1
 for i in 2 3; do docker run -d --name agboss-mongo-rs$i --network container:agboss-mongo-rs1 \
-  --cpus 0.5 --memory 512m mongo:7 mongod --replSet rs0 --port 5701$((6 + i)) --bind_ip_all \
+  --cpus 0.5 --memory 2g mongo:7 mongod --replSet rs0 --port 5701$((6 + i)) --bind_ip_all \
   --wiredTigerCacheSizeGB 0.25 --setParameter enableTestCommands=1; done
 docker exec agboss-mongo-rs1 mongosh --port 57017 --eval 'rs.initiate({_id:"rs0",members:[
   {_id:0,host:"localhost:57017",priority:2},{_id:1,host:"localhost:57018"},{_id:2,host:"localhost:57019"}]})'
