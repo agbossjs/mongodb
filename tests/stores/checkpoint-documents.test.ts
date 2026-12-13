@@ -195,5 +195,11 @@ describe("configOf and writeIndexOf", () => {
   it("a write's index is LangGraph's for a special channel, its place for any other", () => {
     expect(writeIndexOf("some-channel", 4)).toBe(4);
     expect(writeIndexOf("__error__", 4)).toBeLessThan(0);
+    // LangGraph's map exactly (agbossjs/agboss#1553: restated, the core re-exports no WRITES_IDX_MAP)
+    expect(
+      ["__error__", "__scheduled__", "__interrupt__", "__resume__"].map((channel) =>
+        writeIndexOf(channel, 4),
+      ),
+    ).toStrictEqual([-1, -2, -3, -4]);
   });
 });
