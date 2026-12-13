@@ -185,6 +185,14 @@ describe("recordSteer: the refusals, in order, with nothing written", () => {
     await nothingWritten(() => leases.recordSteer(TREE, recordingOf("b")), ErasureInProgressError);
     await leases.markErased(TREE);
     await nothingWritten(() => leases.recordSteer(TREE, recordingOf("c")), ExecutionError.Erased);
+    await expect(leases.recordSteer(TREE, recordingOf("c"))).rejects.toMatchObject({
+      scopeKey: "steer",
+      tenantId: "default",
+      leaseExecutionId: "root-1",
+      rootExecutionId: "root-1",
+      token: 0,
+      effect: "recordSteer",
+    });
   });
 
   it("a stop of either mode refuses as stopped, a cancel as cancelled; a held tree is Held", async () => {
@@ -200,6 +208,9 @@ describe("recordSteer: the refusals, in order, with nothing written", () => {
     const held = { ...TREE, rootExecutionId: "held" };
     await leases.raiseFrameworkHold(held, { reason: HoldReason.NoCompatibleBuild });
     await nothingWritten(() => leases.recordSteer(held, recordingOf("h")), ExecutionError.Held);
+    await expect(leases.recordSteer(held, recordingOf("h"))).rejects.toThrow(
+      "the execution is held by the framework: lift the hold before steering it",
+    );
     await leases.clearFrameworkHold(held);
     expect((await leases.recordSteer(held, recordingOf("h"))).superseded).toBeUndefined();
   });
@@ -221,7 +232,49 @@ describe("recordSteer: the refusals, in order, with nothing written", () => {
   });
 });
 
+/** `run` rejects with `StoreError.UnreadableRecord` naming `record` and the tree's ids. */
+async function unreadableAs(run: () => Promise<unknown>, record: string): Promise<void> {
+  const error: unknown = await run().then(
+    () => undefined,
+    (thrown: unknown) => thrown,
+  );
+  expect(error).toBeInstanceOf(StoreError.UnreadableRecord);
+  expect(error).toMatchObject({ record });
+  expect(String((error as { ids: unknown }).ids)).toContain("default");
+  expect(String((error as { ids: unknown }).ids)).toContain("root-1");
+}
+
 describe("the directive read back", () => {
+  it("a replay is by the tree's own directive: another tree's claim by the same key is none of this one's", async () => {
+    const { leases } = await world();
+    const other = { ...TREE, rootExecutionId: "root-0" };
+    await leases.recordSteer(other, recordingOf("s-1"));
+    await leases.claimSteer(other, "s-1", "call");
+    await leases.recordSteer(TREE, recordingOf("s-1"));
+    await leases.claimSteer(TREE, "s-1", "another");
+
+    expect(await leases.claimSteer(TREE, "s-1", "call")).toBeUndefined();
+    expect(await leases.claimSteer(other, "s-1", "call")).toMatchObject({ isFirst: false });
+  });
+
+  it("a claim and a clear whose reply is lost are StoreError.OutcomeUnknown named after them", async () => {
+    const { leases } = await world();
+    const broken = Object.create(TREE, {
+      tenantId: {
+        get(): string {
+          throw new Error("unreadable");
+        },
+      },
+    }) as typeof TREE;
+
+    await expect(leases.claimSteer(broken, "s-1", "call")).rejects.toMatchObject({
+      operation: "claimSteer",
+    });
+    await expect(leases.clearSteer(broken, "s-1")).rejects.toMatchObject({
+      operation: "clearSteer",
+    });
+  });
+
   it("a directive an erasure's clear nulled reads as none, is claimed and cleared by nobody", async () => {
     const { leases, fences } = await world();
     await leases.recordSteer(TREE, recordingOf("s-1"));
@@ -243,22 +296,19 @@ describe("the directive read back", () => {
       { $set: { "pendingSteer.actor": "ops" } },
     );
 
-    await expect(leases.pendingSteerOf(TREE)).rejects.toBeInstanceOf(StoreError.UnreadableRecord);
-    await expect(leases.claimSteer(TREE, "s-1", "call")).rejects.toBeInstanceOf(
-      StoreError.UnreadableRecord,
-    );
-    await expect(leases.clearSteer(TREE, "s-1")).rejects.toBeInstanceOf(
-      StoreError.UnreadableRecord,
-    );
+    for (const read of [
+      () => leases.pendingSteerOf(TREE),
+      () => leases.claimSteer(TREE, "s-1", "call"),
+      () => leases.clearSteer(TREE, "s-1"),
+    ])
+      await unreadableAs(read, "pending steer");
   });
 
   it("a fence document of another shape refuses the steer as StoreError.UnreadableRecord, nothing written", async () => {
     const { leases, fences, transitions } = await world();
-    await fences.insertOne({ _id: treeIdOf("default", "root-1"), stopMode: 7 });
+    await fences.insertOne({ _id: treeIdOf("default", "root-1"), ...TREE, stopMode: 7 });
 
-    await expect(leases.recordSteer(TREE, recordingOf("s-1"))).rejects.toBeInstanceOf(
-      StoreError.UnreadableRecord,
-    );
+    await unreadableAs(() => leases.recordSteer(TREE, recordingOf("s-1")), "tree fence");
     expect(await leases.pendingSteerOf(TREE)).toBeUndefined();
     expect(await transitions.countDocuments()).toBe(0);
   });

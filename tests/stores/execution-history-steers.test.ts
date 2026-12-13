@@ -141,7 +141,9 @@ describe("the directives on the history document", () => {
     ).toEqual(["given"]);
     await history.save(recordOf("e2"));
     expect((await rawOf(mongo.db, "e2"))?.steers).toBeUndefined();
-    expect((await history.findByTenantIdAndExecutionId("acme", "e2"))?.steers).toBeUndefined();
+    expect(
+      Object.keys((await history.findByTenantIdAndExecutionId("acme", "e2")) ?? {}),
+    ).not.toContain("steers");
   });
 
   it("an unknown execution gets none and no document; a directive field of another shape is unreadable", async () => {
@@ -154,12 +156,41 @@ describe("the directives on the history document", () => {
     await mongo.db
       .collection<{ _id: string }>(Collections.ExecutionHistory)
       .updateOne({ _id: idOf("acme", "e1") }, { $set: { steers: [{ steerId: 7 }] } });
-    await expect(history.findByTenantIdAndExecutionId("acme", "e1")).rejects.toBeInstanceOf(
-      StoreError.UnreadableRecord,
-    );
-    await expect(history.recordSteer("acme", "e1", pendingOf("s-1"))).rejects.toBeInstanceOf(
-      StoreError.UnreadableRecord,
-    );
+    for (const read of [
+      () => history.findByTenantIdAndExecutionId("acme", "e1"),
+      () => history.recordSteer("acme", "e1", pendingOf("s-1")),
+    ]) {
+      const error: unknown = await read().then(
+        () => undefined,
+        (thrown: unknown) => thrown,
+      );
+      expect(error).toBeInstanceOf(StoreError.UnreadableRecord);
+      expect(error).toMatchObject({ record: "execution history steers" });
+      expect(String((error as { ids: unknown }).ids)).toContain("e1");
+    }
+  });
+
+  it("a merge writes its own document only; settlements with no recording fields store none of them", async () => {
+    const mongo = connection();
+    const history = new MongoExecutionHistoryRepository(mongo);
+    await history.save(recordOf("e1"));
+    await history.save(recordOf("e2"));
+    const settled = (status: ExecutionSteerStatus): ExecutionSteerEntry => ({
+      steerId: "s-1",
+      status,
+      settledAt: "2026-01-05T09:00:02.000Z",
+    });
+
+    await history.recordSteer("acme", "e2", settled(ExecutionSteerStatus.Consumed));
+    await history.recordSteer("acme", "e2", settled(ExecutionSteerStatus.Superseded));
+
+    expect((await rawOf(mongo.db, "e1"))?.steers).toBeUndefined();
+    expect((await rawOf(mongo.db, "e2"))?.steers).toEqual([
+      { steerId: "s-1", status: "consumed", settledAt: "2026-01-05T09:00:02.000Z" },
+    ]);
+    expect((await history.findByTenantIdAndExecutionId("acme", "e2"))?.steers).toEqual([
+      settled(ExecutionSteerStatus.Consumed),
+    ]);
   });
 });
 

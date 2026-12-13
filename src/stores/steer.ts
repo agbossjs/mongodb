@@ -38,6 +38,11 @@ const PendingSteerDocument = z.strictObject({
   claimKey: z.string().optional(),
 });
 
+const StoredSteerOf = z.object({ steer: PendingSteerDocument });
+
+/** The ids an unreadable fence document or directive is named by: the tree's. */
+const TREE_IDS = { tenantId: "tenantId", rootExecutionId: "rootExecutionId" } as const;
+
 /** What a steer reads of the fence document. */
 const SteerFence = z.object({
   erasedAt: z.date().nullish(),
@@ -48,22 +53,17 @@ const SteerFence = z.object({
   threadId: z.string().nullish(),
 });
 
+/** A stored directive read with its schema: one of another shape is `StoreError.UnreadableRecord`, naming the tree. */
+const steerIn = (stored: unknown, tree: ExecutionTree): PendingSteer =>
+  readDocument("pending steer", { ...tree, steer: stored }, StoredSteerOf, TREE_IDS).steer;
+
 /** The directive a fence document keeps: `undefined` for none (absent, or `null` after an erasure cleared it). */
 export function steerOfDocument(
   found: Pick<FenceDocument, "pendingSteer"> | null,
   tree: ExecutionTree,
 ): PendingSteer | undefined {
   const stored = found?.pendingSteer;
-  if (stored === undefined || stored === null) return undefined;
-  return readDocument(
-    "pending steer",
-    { ...tree, steer: stored },
-    z.object({ steer: PendingSteerDocument }),
-    {
-      tenantId: "tenantId",
-      rootExecutionId: "rootExecutionId",
-    },
-  ).steer;
+  return stored === undefined || stored === null ? undefined : steerIn(stored, tree);
 }
 
 /** The directive as the document keeps it: only its defined fields (a `null` is never stored for an absent one). */
@@ -129,12 +129,7 @@ export async function recordedSteer(
   const _id = treeIdOf(tree.tenantId, tree.rootExecutionId);
   const found = await fencesOf(db).findOne({ _id }, { session });
   const fence =
-    found === null
-      ? undefined
-      : readDocument("tree fence", found, SteerFence, {
-          tenantId: "tenantId",
-          rootExecutionId: "rootExecutionId",
-        });
+    found === null ? undefined : readDocument("tree fence", found, SteerFence, TREE_IDS);
   assertNotErased(tree, fence);
   await assertNotBlocked(scope, tree, recording, fence);
   assertMoving(fence);
@@ -172,10 +167,8 @@ export async function claimedSteer(
     { $set: { "pendingSteer.claimKey": claimKey } },
     { returnDocument: "after" },
   );
-  if (claimed !== null) {
-    const steer = steerOfDocument(claimed, tree);
-    return steer === undefined ? undefined : { steer, isFirst: true };
-  }
+  // matched by its steerId: the document has the directive
+  if (claimed !== null) return { steer: steerIn(claimed.pendingSteer, tree), isFirst: true };
   const stored = steerOfDocument(await fencesOf(db).findOne({ _id }), tree);
   return stored?.steerId === steerId && stored.claimKey === claimKey
     ? { steer: stored, isFirst: false }
@@ -190,17 +183,14 @@ export async function clearedSteer(
 ): Promise<PendingSteer | undefined> {
   const before = await fencesOf(db).findOneAndUpdate(
     { _id: treeIdOf(tree.tenantId, tree.rootExecutionId), "pendingSteer.steerId": steerId },
-    { $unset: { pendingSteer: "" } },
-    { returnDocument: "before" },
+    [{ $unset: "pendingSteer" }],
+    // the driver's default: the document as it was, so the directive removed
   );
   return steerOfDocument(before, tree);
 }
 
 /** The tree's directive, one read. */
 export async function steerOf(db: Db, tree: ExecutionTree): Promise<PendingSteer | undefined> {
-  const found: Pick<FenceDocument, "pendingSteer"> | null = await fencesOf(db).findOne(
-    { _id: treeIdOf(tree.tenantId, tree.rootExecutionId) },
-    { projection: { pendingSteer: 1 } },
-  );
+  const found = await fencesOf(db).findOne({ _id: treeIdOf(tree.tenantId, tree.rootExecutionId) });
   return steerOfDocument(found, tree);
 }

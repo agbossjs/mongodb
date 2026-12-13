@@ -74,6 +74,14 @@ export const steerActorIdsOf = (path: string): Document => ({
   },
 });
 
+/** What a merge reads of the document: its directives and the id it names them by, never the record's text. */
+const STEERS_ONLY = { executionId: 1, steers: 1 } as const;
+
+/** The document's actor ids, kept: every saved document has them (the save writes `actorIds`). */
+// Stryker disable next-line ArrayDeclaration: equivalent, a saved document always has actorIds, so the fallback is never read
+const NO_IDS: readonly string[] = [];
+const KEPT_IDS = { $ifNull: ["$actorIds", NO_IDS] };
+
 /** `recordSteer` in the caller's transaction: `false`, nothing written, for a document that is not there. */
 export async function recordedHistorySteer(
   scope: ActorScope,
@@ -83,7 +91,7 @@ export async function recordedHistorySteer(
   const history = scope.db.collection<Document & { _id: string }>(Collections.ExecutionHistory);
   const found = await history.findOne(
     { _id: key._id },
-    { session: scope.session, projection: { executionId: 1, steers: 1 } },
+    { session: scope.session, projection: STEERS_ONLY },
   );
   if (found === null) return false;
   // an anonymised actor is never written back (#1471): the entry is guarded as a history record's directive
@@ -97,7 +105,7 @@ export async function recordedHistorySteer(
       { $set: { steers: { $literal: steers } } },
       {
         $set: {
-          actorIds: { $setUnion: [{ $ifNull: ["$actorIds", []] }, steerActorIdsOf("$steers")] },
+          actorIds: { $setUnion: [KEPT_IDS, steerActorIdsOf("$steers")] },
         },
       },
     ],
