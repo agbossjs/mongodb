@@ -8,12 +8,11 @@ import { VirtualClock } from "@agboss/core/testing";
 import { beforeEach, describe, expect, it } from "vitest";
 import { MongoPausedExecutionRepository } from "../../src/index.js";
 import {
-  assertPauseFilter,
   assertScanLimit,
   removableBefore,
   seqOfCursor,
-  tenantFilter,
 } from "../../src/stores/paused/pause-scans.js";
+import { assertPauseFilter, tenantFilter } from "../../src/stores/paused/pause-listing.js";
 import { emptyAll, testDatabase } from "../support/database.js";
 import { NINE } from "../support/pauses.js";
 import { insertMailboxRow, insertPauseRow, insertTakenRow } from "../support/pause-rows.js";

@@ -50,6 +50,7 @@ import {
   noCheck,
   type CancelCheck,
 } from "../../stores/cancel-sabotage.js";
+import { UnboundCancelLeases, UncheckedSteerLeases } from "../../stores/steer-sabotage.js";
 import { TestApplicationContext } from "../../support/application-context.js";
 import { emptyAll, testDatabase } from "../../support/database.js";
 import { withAmbientTransaction } from "../../../src/connection/ambient.js";
@@ -384,6 +385,9 @@ const brokenCancels: readonly BrokenCancel[] = [
   },
   { name: "a retention that lifts a mark by its age", agePruning: true },
   { name: "a seed document that is a lease at token 1", leases: SeedIsALeaseLeases },
+  // agbossjs/agboss#1552, #1529: a bound cancel that drops its bound, a steer that checks nothing
+  { name: "a bound cancel that drops its bound", leases: UnboundCancelLeases },
+  { name: "a steer that checks nothing", leases: UncheckedSteerLeases },
 ];
 
 for (const broken of brokenCancels)

@@ -1,5 +1,5 @@
 import type { ExecutionHistorySearch } from "@agboss/core/stores";
-import { historyLimitOf, historyPositionOf } from "@agboss/core/stores";
+import { endedStatuses, historyLimitOf, historyPositionOf } from "@agboss/core/stores";
 import type { Filter } from "mongodb";
 import type { HistoryDocument } from "./history-documents.js";
 
@@ -45,3 +45,15 @@ export function searchCommandOf(search: ExecutionHistorySearch): SearchCommand {
   }
   return { filter: { $and: clauses }, limit };
 }
+
+/** How many documents one compaction read takes: a bound on the memory and on the time between a read and its write. */
+export const COMPACTION_BATCH = 200;
+
+/** The documents a compaction may strip: ended before the cutoff, with no feedback and no mark. */
+export const compactableBefore = (cutoff: Date): Filter<HistoryDocument> => ({
+  endedAt: { $lt: cutoff },
+  status: { $in: [...endedStatuses()] },
+  payloadCompacted: false,
+  feedbackCount: 0,
+  anomalyCount: 0,
+});

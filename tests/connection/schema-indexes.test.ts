@@ -164,6 +164,7 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
       key: up("externalRef", "seq"),
       partial: { externalRef: { $exists: true } },
     },
+    { name: "by_pause_id", key: up("pauseId", "seq") },
   ],
   [Collections.PauseNotices]: [
     { name: "due", key: up("isDead", "nextAttemptAt") },

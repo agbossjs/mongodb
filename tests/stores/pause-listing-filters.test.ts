@@ -11,7 +11,7 @@ import {
   assertPauseFilter,
   listingFilter,
   tenantFilter,
-} from "../../src/stores/paused/pause-scans.js";
+} from "../../src/stores/paused/pause-listing.js";
 import { pauseOf } from "../support/pauses.js";
 
 const AT = new Date("2026-01-05T10:00:00.000Z");
@@ -35,6 +35,7 @@ describe("a page's filter", () => {
         channel: "jira",
         assignee: "bob",
         externalRef: "JIRA-1",
+        pauseId: "p-7",
       }),
     ).toStrictEqual({
       status: { $in: PENDING },
@@ -43,6 +44,7 @@ describe("a page's filter", () => {
       channel: "jira",
       assignees: "bob",
       externalRef: { $eq: "JIRA-1", $exists: true },
+      pauseId: { $eq: "p-7" },
     });
   });
 
@@ -50,7 +52,7 @@ describe("a page's filter", () => {
     expect(() => {
       assertPauseFilter({ statuses: [] });
     }).toThrow(TypeError);
-    for (const field of ["target", "channel", "assignee", "externalRef"])
+    for (const field of ["target", "channel", "assignee", "externalRef", "pauseId"])
       expect(() => {
         assertPauseFilter({ statuses: PENDING, [field]: { $ne: "x" } });
       }).toThrow(new TypeError(`a pause filter's ${field} is a text`));

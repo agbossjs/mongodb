@@ -4,7 +4,7 @@
  */
 import { ExecutionError, StoreClock, StoreTimeSource } from "@agboss/core";
 import { VirtualClock } from "@agboss/core/testing";
-import { emptyCheckpoint } from "@langchain/langgraph-checkpoint";
+import { emptyCheckpoint } from "@agboss/core/stores";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   Collections,

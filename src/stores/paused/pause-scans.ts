@@ -1,10 +1,5 @@
 import { PauseStatus, type PauseRecord } from "@agboss/core";
-import {
-  assertValidInstant,
-  type PauseFilter,
-  type PausePage,
-  type PauseScanAfter,
-} from "@agboss/core/stores";
+import { assertValidInstant, type PausePage, type PauseScanAfter } from "@agboss/core/stores";
 import type { ClientSession, Db, Filter } from "mongodb";
 import { Collections } from "../../connection/collections.js";
 import { pauseIdOf, pauseOfDocument, type PauseDocument } from "./pause-documents.js";
@@ -24,20 +19,6 @@ export function assertScanLimit(limit: number): void {
     throw new RangeError(
       `a pause scan's limit is a whole number from 1 to ${String(MAX_SCAN_LIMIT)}, not ${String(limit)}`,
     );
-}
-
-/** Throws unless the filter names at least one status and its texts are texts (never an operator document). */
-export function assertPauseFilter(filter: PauseFilter): void {
-  if (filter.statuses.length === 0) throw new TypeError("a pause filter names at least one status");
-  assertValidInstant(filter.expiresBefore, "expiresBefore");
-  for (const [name, value] of Object.entries({
-    target: filter.target,
-    channel: filter.channel,
-    assignee: filter.assignee,
-    externalRef: filter.externalRef,
-  }))
-    if (value !== undefined && typeof value !== "string")
-      throw new TypeError(`a pause filter's ${name} is a text`);
 }
 
 /** The insertion sequence a cursor continues after; no cursor: from the start. */
@@ -72,30 +53,6 @@ function pageFrom(found: readonly PauseDocument[], limit: number): PausePage {
     pauses: found.slice(0, limit).map(pauseOfDocument),
     ...(last === undefined ? {} : { next: String(last.seq) }),
   };
-}
-
-/**
- * What a listing selects, whatever the tenant (#1307e): the statuses, the target, the deadline
- * bound, the channel's name, who has the pause (`assignees` is the stored pool: a text matches any
- * member) and the reference its channel gave it. The reference names `$exists` beside the value:
- * the partial index `by_external_ref` holds only documents that have one.
- */
-export function listingFilter(filter: PauseFilter): Filter<PauseDocument> {
-  return {
-    status: { $in: [...filter.statuses] },
-    ...(filter.target === undefined ? {} : { target: filter.target }),
-    ...(filter.expiresBefore === undefined ? {} : { expiresAt: { $lt: filter.expiresBefore } }),
-    ...(filter.channel === undefined ? {} : { channel: filter.channel }),
-    ...(filter.assignee === undefined ? {} : { assignees: filter.assignee }),
-    ...(filter.externalRef === undefined
-      ? {}
-      : { externalRef: { $eq: filter.externalRef, $exists: true } }),
-  };
-}
-
-/** What a tenant's page selects: its listing, in that tenant only. */
-export function tenantFilter(tenantId: string, filter: PauseFilter): Filter<PauseDocument> {
-  return { tenantId, ...listingFilter(filter) };
 }
 
 /**

@@ -96,7 +96,7 @@ async function unkeyedRoots(
 
 /**
  * `erasedAt` on the tree's fence document (once, irreversible: no update unsets it) with the keys it was started
- * for, and its free-text pause reason cleared; whether this call set it.
+ * for, its free-text pause reason and its pending directive (agbossjs/agboss#1529) cleared; whether this call set it.
  */
 export async function markedErased(
   db: Db,
@@ -121,7 +121,7 @@ export async function markedErased(
           threadId: { $ifNull: ["$threadId", tree.threadId ?? null] },
         },
       },
-      { $unset: ["externalPauseReason"] },
+      { $unset: ["externalPauseReason", "pendingSteer"] },
     ],
     { upsert: true, returnDocument: "before", session },
   );

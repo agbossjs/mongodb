@@ -3,7 +3,7 @@
  * itself, so the next `put` (and the writes of the checkpoint) keep the tree they belong to and
  * `deleteThread(root)` finds them all — what the contract's two-step threads rely on.
  */
-import { emptyCheckpoint } from "@langchain/langgraph-checkpoint";
+import { emptyCheckpoint } from "@agboss/core/stores";
 import { describe, expect, it } from "vitest";
 import { MongoCheckpointSaver } from "../../src/index.js";
 

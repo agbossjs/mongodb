@@ -1,11 +1,10 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
-import {
-  WRITES_IDX_MAP,
-  type Checkpoint,
-  type CheckpointListOptions,
-  type CheckpointMetadata,
-  type CheckpointTuple,
-} from "@langchain/langgraph-checkpoint";
+import type {
+  Checkpoint,
+  CheckpointListOptions,
+  CheckpointMetadata,
+  CheckpointTuple,
+  RunnableConfig,
+} from "@agboss/core/stores";
 import { Binary, type Filter } from "mongodb";
 import { z } from "zod";
 
@@ -189,6 +188,18 @@ export const configOf = (
 ): RunnableConfig => ({
   configurable: { thread_id: threadId, checkpoint_ns: namespace, checkpoint_id: checkpointId },
 });
+
+/**
+ * LangGraph's indexes of the special channels' writes (`WRITES_IDX_MAP` of `@langchain/langgraph-checkpoint`, the same
+ * across the core's band 1.2.0–1.2.3): `@agboss/core/stores` re-exports the saver contract but not this map
+ * (agbossjs/agboss#1553), so it is restated here rather than importing a `@langchain/*` package of our own.
+ */
+const WRITES_IDX_MAP: Readonly<Record<string, number>> = {
+  __error__: -1,
+  __scheduled__: -2,
+  __interrupt__: -3,
+  __resume__: -4,
+};
 
 /** The index of the `position`-th write of a task to `channel` (special channels: LangGraph's map). */
 export const writeIndexOf = (channel: string, position: number): number =>

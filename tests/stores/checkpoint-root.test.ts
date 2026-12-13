@@ -3,7 +3,7 @@
  * execution id (`configurable.root_execution_id`); `deleteThread(rootExecutionId)` removes the
  * thread and every thread with that stored root — never a range or a prefix of thread ids.
  */
-import { emptyCheckpoint } from "@langchain/langgraph-checkpoint";
+import { emptyCheckpoint } from "@agboss/core/stores";
 import { beforeEach, describe, expect, it } from "vitest";
 import { Collections, MongoCheckpointSaver } from "../../src/index.js";
 import { emptyAll, testDatabase } from "../support/database.js";

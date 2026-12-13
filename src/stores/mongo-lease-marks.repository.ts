@@ -15,6 +15,7 @@ import {
   ClusterLeaseSyncOutcome,
   MirroredLeaseState,
   type ClusterLeaseMirror,
+  type CancelRequestArgs,
   type ClusterLeaseSync,
   type ExecutionTree,
   type MirroredLease,
@@ -61,12 +62,13 @@ export abstract class MongoLeaseMarks
 
   /**
    * Marks the tree's cancel (#909, #1117): once, never cleared; with its history document, in one
-   * transaction.
+   * transaction. Bound to a hold's epoch (agbossjs/agboss#1552) only while the tree is held at it with
+   * no lift latched, in the same one command — else `false`, nothing written.
    */
-  requestCancel(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
+  requestCancel(...[tree, transition, options]: CancelRequestArgs): Promise<boolean> {
     const write = { clock: this.clock, transition };
     return marked(this.connection, write, "requestCancel", (scope) =>
-      markCancel(scope, tree, write),
+      markCancel(scope, tree, write, options?.expectedHoldEpoch),
     );
   }
 

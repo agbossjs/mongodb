@@ -3,7 +3,7 @@
  * write's own transaction, names the operation, and nothing is written.
  */
 import { ExecutionError, StoreClock, StoreTimeSource } from "@agboss/core";
-import { emptyCheckpoint } from "@langchain/langgraph-checkpoint";
+import { emptyCheckpoint } from "@agboss/core/stores";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   Collections,

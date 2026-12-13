@@ -1,4 +1,4 @@
-import { emptyCheckpoint, type CheckpointMetadata } from "@langchain/langgraph-checkpoint";
+import { emptyCheckpoint, type CheckpointMetadata } from "@agboss/core/stores";
 import { Binary } from "mongodb";
 import { describe, expect, it } from "vitest";
 import { Collections, MongoCheckpointSaver } from "../../src/index.js";

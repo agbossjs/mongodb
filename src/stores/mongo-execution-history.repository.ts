@@ -6,11 +6,11 @@ import {
   type ExecutionAnomalyMark,
   type ExecutionFeedbackEntry,
   type ExecutionHistoryRecord,
+  type ExecutionSteerEntry,
 } from "@agboss/core";
 import * as Actors from "./actors/actor-anonymise.js";
 import {
   compactedRecordOf,
-  endedStatuses,
   historyCursorOf,
   type ExecutionHistorySearch,
   type Page,
@@ -25,25 +25,14 @@ import {
   savePipelineOf,
   type HistoryDocument,
 } from "./history/history-documents.js";
-import { searchCommandOf } from "./history/history-search.js";
+import { COMPACTION_BATCH, compactableBefore, searchCommandOf } from "./history/history-search.js";
+import { recordedHistorySteer } from "./history/history-steers.js";
 import { idOf } from "./keys.js";
 import { EXECUTION_HISTORY_DATA_MAP } from "./erasure/data-maps-trees.js";
 import { erasingBy } from "./erasure/erase-by-map.js";
 import { assertNotErased } from "./erasure/erasure-guard.js";
 
 export type { HistoryDocument } from "./history/history-documents.js";
-
-/** How many documents one compaction read takes: a bound on the memory and on the time between a read and its write. */
-const COMPACTION_BATCH = 200;
-
-/** The documents a compaction may strip: ended before the cutoff, with no feedback and no mark. */
-const compactableBefore = (cutoff: Date): Filter<HistoryDocument> => ({
-  endedAt: { $lt: cutoff },
-  status: { $in: [...endedStatuses()] },
-  payloadCompacted: false,
-  feedbackCount: 0,
-  anomalyCount: 0,
-});
 
 /**
  * `ExecutionHistoryRepository` on MongoDB (agbossjs/agboss#483, #527, #1030, #865): one document per
@@ -130,6 +119,13 @@ export class MongoExecutionHistoryRepository extends ExecutionHistoryRepository 
     if (written.matchedCount > 0) return true;
     // no match: the execution holds the code already (the first mark stays), or is unknown
     return (await this.#history.countDocuments({ _id }, { limit: 1 })) > 0;
+  }
+
+  /** Merges one directive by its `steerId` in one transaction (agbossjs/agboss#1529, `history-steers.ts`). */
+  recordSteer(tenantId: string, executionId: string, entry: ExecutionSteerEntry): Promise<boolean> {
+    return this.connection.inTransaction((scope) =>
+      recordedHistorySteer(scope, { _id: idOf(tenantId, executionId), tenantId }, entry),
+    );
   }
 
   async compactPayloadsBefore(cutoff: Date, limit?: number): Promise<number> {

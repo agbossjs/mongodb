@@ -1,4 +1,4 @@
-import type { PauseRecord } from "@agboss/core";
+import type { PauseActor, PauseRecord } from "@agboss/core";
 import {
   assertValidInstant,
   claimPollChange,
@@ -79,13 +79,16 @@ export abstract class MongoPausePolls extends MongoPauseTransitions {
     at: Date,
     recipients: PauseRecipients,
     claimToken: string,
+    actor?: PauseActor,
   ): Promise<PauseRecord | undefined> {
+    // the person the channel's system verified (agbossjs/agboss#1520) is the answer's actor, guarded and indexed as
+    // every actor of a pause is, in the change's own transaction
     return this.change(
       tenantId,
       pauseId,
       at,
       this.guards.claimedAndOpen(claimToken, at),
-      (before) => resolveOnPollChange(before, claimToken, answer, at, recipients),
+      (before) => resolveOnPollChange(before, claimToken, answer, at, recipients, actor),
     );
   }
 

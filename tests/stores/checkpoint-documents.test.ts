@@ -7,7 +7,7 @@ import {
   emptyCheckpoint,
   type CheckpointMetadata,
   type CheckpointTuple,
-} from "@langchain/langgraph-checkpoint";
+} from "@agboss/core/stores";
 import { describe, expect, it } from "vitest";
 import {
   checkpointOf,

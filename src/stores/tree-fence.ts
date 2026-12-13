@@ -1,3 +1,4 @@
+import type { PendingSteer } from "@agboss/core";
 import type { Collection, Db, Document } from "mongodb";
 import { Collections } from "../connection/collections.js";
 import { literal } from "./store-time.js";
@@ -44,6 +45,8 @@ export interface FenceDocument {
   /** The tree's owner and thread, as its first keyed claim carried them (agbossjs/agboss#1471): how an erasure reaches it. */
   ownerId?: string | null;
   threadId?: string | null;
+  /** An operator's pending directive (agbossjs/agboss#1529): no actor; removed by its clear, nulled by an erasure. */
+  pendingSteer?: PendingSteer | null;
   /** When the tree was erased (agbossjs/agboss#1471): irreversible, refuses every fenced write. */
   erasedAt?: Date | null;
   /** How many fenced writes of the tree locked this document (a write nothing reads). */

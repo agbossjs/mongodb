@@ -1,5 +1,4 @@
 import { Injectable } from "@agboss/core";
-import type { RunnableConfig } from "@langchain/core/runnables";
 import {
   BaseCheckpointSaver,
   copyCheckpoint,
@@ -9,7 +8,8 @@ import {
   type CheckpointMetadata,
   type CheckpointTuple,
   type PendingWrite,
-} from "@langchain/langgraph-checkpoint";
+  type RunnableConfig,
+} from "@agboss/core/stores";
 import { Binary, type Collection } from "mongodb";
 import { Collections } from "../connection/collections.js";
 import { MongoConnection } from "../connection/mongodb-connection.js";

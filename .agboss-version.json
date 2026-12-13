@@ -1,7 +1,7 @@
 {
   "repository": "agbossjs/agboss",
   "branch": "main",
-  "source": "registry",
-  "frameworkSha": "c41c0557016db782b852a5ade8e256a11ca59680",
-  "version": "0.1.2"
+  "source": "commit",
+  "frameworkSha": "fe45b915311ccbd47fb9ba0acb7a3262edd68b7c",
+  "version": "0.1.3"
 }

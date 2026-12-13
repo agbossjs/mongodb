@@ -36,7 +36,7 @@ export const EXECUTION_LEASE_DATA_MAP: DataMap = {
         [Thread]: "threadId",
       },
       {
-        [Payload]: "externalPauseReason",
+        [Payload]: "externalPauseReason, pendingSteer",
         [None]:
           "_id, tenantId, rootExecutionId, cancelRequestedAt, stopRequestedAt, stopMode, isExternallyPaused, externalPauseMode, fencedThroughToken, erasedAt, holdReason, holdBuild, heldAt, liftAt, holdEpoch, ownerId, threadId, fenceChecks",
       },
@@ -111,12 +111,12 @@ export const EXECUTION_HISTORY_DATA_MAP: DataMap = {
       Delete,
       { [Tenant]: "tenantId", [Thread]: "threadId", [Execution]: "executionId" },
       {
-        [Payload]: "record, feedback, anomalies",
+        [Payload]: "record, feedback, anomalies, steers",
         [Identity]: "actorIds",
         [None]:
           "_id, tenantId, executionId, threadId, startedAt, startedMs, endedAt, workflow, route, status, anomalyCodes, feedbackCount, anomalyCount, payloadCompacted, rev",
       },
-      ["record", "actorIds"],
+      ["record", "actorIds", "steers"],
     ),
   },
 };

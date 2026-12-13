@@ -32,16 +32,14 @@ import {
 import { mailboxesOf } from "./paused/pause-mailboxes.js";
 import type { PauseDocument } from "./paused/pause-documents.js";
 import {
-  assertPauseFilter,
   assertScanLimit,
   dueBy,
-  listingFilter,
   pageOf,
   reassignedUnsentBefore,
   removableBefore,
   removablePageBefore,
-  tenantFilter,
 } from "./paused/pause-scans.js";
+import { assertPauseFilter, listingFilter, tenantFilter } from "./paused/pause-listing.js";
 import { dueForPoll } from "./paused/pause-poll-scans.js";
 import { MongoPausePolls } from "./paused/pause-polls.repository.js";
 import type { DataMap } from "@agboss/core";

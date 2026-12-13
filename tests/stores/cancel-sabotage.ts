@@ -109,8 +109,8 @@ export class CancelCheckEffects extends MongoFencedEffectRepository {
 
 /** A cancel that answers and writes nothing. */
 export class UnmarkedCancelLeases extends MongoExecutionLeaseRepository {
-  override requestCancel(): Promise<void> {
-    return Promise.resolve();
+  override requestCancel(): Promise<boolean> {
+    return Promise.resolve(true);
   }
 }
 
@@ -192,7 +192,7 @@ export class SeedIsALeaseLeases extends MongoExecutionLeaseRepository {
     super(mongo, seamClock, application);
   }
 
-  override async requestCancel(tree: ExecutionTree): Promise<void> {
+  override async requestCancel(tree: ExecutionTree): Promise<boolean> {
     await super.requestCancel(tree);
     await leasesOf(this.mongo.db).updateOne(
       { _id: treeIdOf(tree.tenantId, tree.rootExecutionId) },
@@ -210,5 +210,6 @@ export class SeedIsALeaseLeases extends MongoExecutionLeaseRepository {
       },
       { upsert: true },
     );
+    return true;
   }
 }

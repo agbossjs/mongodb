@@ -10,6 +10,7 @@ import { z } from "zod";
 import { Collections } from "../connection/collections.js";
 import { guardedActors } from "./actors/actor-guard.js";
 import { idOf } from "./keys.js";
+import { detailsOf, ENDING, isUnchanged } from "./status-rules.js";
 
 /**
  * The status history of a thread (agbossjs/agboss#1341d) on MongoDB: one document of
@@ -79,19 +80,6 @@ export function transitionOfDocument(document: unknown): ThreadStatusTransition 
   };
 }
 
-/** The statuses a stop or a cancel under way keeps the thread in while its record moves through `running`. */
-const ENDING: readonly (ThreadStatus | undefined)[] = [
-  ThreadStatus.Stopping,
-  ThreadStatus.Cancelling,
-];
-
-/** The reason, actor and lease token of a command's context, those it gave. */
-const detailsOf = (context: StatusContext | undefined) => ({
-  ...(context?.reason === undefined ? {} : { reason: context.reason }),
-  ...(context?.actor === undefined ? {} : { actor: context.actor }),
-  ...(context?.leaseToken === undefined ? {} : { leaseToken: context.leaseToken }),
-});
-
 /**
  * The row a status change writes, or `undefined` when it changes nothing: a repeated command, or a
  * write that leaves the thread's status as it was, is not a transition; a stop or cancel under way
@@ -102,7 +90,7 @@ export function transitionOf(
   last: ThreadStatusTransition | undefined,
   at: Date,
 ): ThreadStatusTransition | undefined {
-  if (last?.toStatus === next.toStatus) return undefined;
+  if (isUnchanged(next, last)) return undefined;
   if (next.toStatus === ThreadStatus.Running && ENDING.includes(last?.toStatus)) return undefined;
   const { reason, actor, leaseToken, ...base } = next;
   return {
@@ -158,7 +146,7 @@ export function recordTransitionOf(
 }
 
 /** The thread's last change, read in the caller's transaction. */
-async function lastOf(
+export async function lastOf(
   db: Db,
   session: ClientSession,
   thread: Thread,

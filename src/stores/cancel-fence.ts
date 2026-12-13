@@ -41,23 +41,45 @@ const Request = z.object({ cancelRequestedAt: z.date().optional() });
 /**
  * Marks the tree's cancel at the store's now: once — a repeat keeps the first `cancelRequestedAt`,
  * which nothing ever unsets. One update that answers the document as it was: the history document
- * (#1341d), in the caller's transaction, is written only when this call set the mark.
+ * (#1341d), in the caller's transaction, is written only when this call set the mark. Bound to a hold's
+ * epoch (agbossjs/agboss#1552, `expectedHoldEpoch`), the same one update matches only while the tree is
+ * held at exactly that epoch with no lift latched — the check and the mark are one atomic command — and
+ * upserts nothing: a tree lifted, cleared, held again or never held is `false`, with nothing written.
  */
-export async function markCancel(scope: MarkScope, tree: Tree, write: MarkWrite): Promise<void> {
+export async function markCancel(
+  scope: MarkScope,
+  tree: Tree,
+  write: MarkWrite,
+  expectedHoldEpoch?: number,
+): Promise<boolean> {
+  const isBound = expectedHoldEpoch !== undefined;
   const before = await fencesOf(scope.db).findOneAndUpdate(
-    { _id: treeIdOf(tree.tenantId, tree.rootExecutionId) },
+    {
+      _id: treeIdOf(tree.tenantId, tree.rootExecutionId),
+      ...(isBound ? heldAtEpoch(expectedHoldEpoch) : {}),
+    },
     [
       ...seedStages(tree),
       { $set: { cancelRequestedAt: orSeed("cancelRequestedAt", storeNowOf(write.clock)) } },
     ],
     {
-      upsert: true,
+      upsert: !isBound,
       returnDocument: "before",
       ...(scope.session === undefined ? {} : { session: scope.session }),
     },
   );
+  // bound and unmatched: the tree is not held at that epoch any more (or never was) — nothing written
+  if (isBound && before === null) return false;
   if (Request.parse(before ?? {}).cancelRequestedAt === undefined) await logged(scope, write);
+  return true;
 }
+
+/** A fence document that holds its tree at `epoch` with no lift latched (`liftAt` null or absent). */
+const heldAtEpoch = (epoch: number) => ({
+  holdReason: { $type: "string" as const },
+  liftAt: null,
+  holdEpoch: epoch,
+});
 
 /** What the fences of a write read of its tree's fence document. */
 const FenceMarks = z.object({

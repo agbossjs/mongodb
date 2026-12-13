@@ -1,8 +1,4 @@
-import {
-  BaseCheckpointSaver,
-  emptyCheckpoint,
-  type ChannelVersions,
-} from "@langchain/langgraph-checkpoint";
+import { BaseCheckpointSaver, emptyCheckpoint, type ChannelVersions } from "@agboss/core/stores";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { MongoCheckpointSaver } from "../../src/index.js";
 import { testDatabase } from "../support/database.js";
