@@ -22,6 +22,7 @@ import { Collections, MongoExecutionLeaseRepository } from "../../src/index.js";
 import { treeIdOf } from "../../src/stores/keys.js";
 import { markPause, markStop } from "../../src/stores/lease-marks.js";
 import { markCancel } from "../../src/stores/cancel-fence.js";
+import { upsertedUnlessErased } from "../../src/stores/erased-marks.js";
 import { HandClock } from "../contracts/lease-races.js";
 import { instanceConnection } from "../contracts/mongodb-store.js";
 import { TestApplicationContext } from "../support/application-context.js";
@@ -78,7 +79,31 @@ describe("a mark of an erased tree, outside a transaction", () => {
         () => leases.raiseFrameworkHold(tree("t"), { reason: HoldReason.NoCompatibleBuild }),
       ],
     ];
-    for (const [writer, write] of writes) {
+    // the same marks with their history documents: in a transaction, the refusal read first
+    const row = {
+      tenantId: "default",
+      threadId: "thread-1",
+      toStatus: ThreadStatus.Running,
+      trigger: StatusTrigger.Unpause,
+      actor: "alice@example.com",
+      reason: REASON,
+    };
+    const inTransaction: readonly [string, () => Promise<unknown>][] = [
+      [
+        "requestPause",
+        () => leases.requestPause(tree("t"), { mode: InterruptMode.AfterStep }, row),
+      ],
+      ["requestPause", () => leases.requestPause(tree("t"), { mode: InterruptMode.Immediate })],
+      ["requestCancel", () => leases.requestCancel(tree("t"), row)],
+      ["requestStop", () => leases.requestStop(tree("t"), InterruptMode.Immediate, row)],
+      ["unpause", () => leases.unpause(tree("t"), row)],
+      ["clearFrameworkHold", () => leases.clearFrameworkHold(tree("t"), row)],
+      [
+        "raiseFrameworkHold",
+        () => leases.raiseFrameworkHold(tree("t"), { reason: HoldReason.NoCompatibleBuild }, row),
+      ],
+    ];
+    for (const [writer, write] of [...writes, ...inTransaction]) {
       const error = await rejectionOf(write());
       expect(error, writer).toBeInstanceOf(ExecutionError.Erased);
       expect(error, writer).toMatchObject({
@@ -125,6 +150,44 @@ describe("a mark of an erased tree, outside a transaction", () => {
     await expect(
       leases.requestCancel(tree("t"), undefined, { expectedHoldEpoch: 1 }),
     ).resolves.toBe(false);
+  });
+});
+
+describe("what tells a refusal from a first write", () => {
+  it("an error of the write that is no duplicate key is the write's own: thrown as it is, the write not run again", async () => {
+    const { connection } = await instance("instance-1");
+    const broken = new Error("the server went away");
+    let runs = 0;
+
+    const error = await rejectionOf(
+      upsertedUnlessErased({ db: connection.db }, tree("t"), "requestStop", () => {
+        runs += 1;
+        return Promise.reject(broken);
+      }),
+    );
+
+    expect(error).toBe(broken);
+    expect(runs).toBe(1);
+  });
+
+  it("a duplicate key of a document that is not erased runs the write once more", async () => {
+    const { connection } = await instance("instance-1");
+    let runs = 0;
+
+    const answer = await upsertedUnlessErased(
+      { db: connection.db },
+      tree("t"),
+      "requestStop",
+      () => {
+        runs += 1;
+        return runs === 1
+          ? Promise.reject(Object.assign(new Error("E11000"), { code: 11000 }))
+          : Promise.resolve("second");
+      },
+    );
+
+    expect(answer).toBe("second");
+    expect(runs).toBe(2);
   });
 });
 

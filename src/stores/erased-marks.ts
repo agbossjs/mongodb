@@ -46,7 +46,8 @@ interface Scope {
 export async function refusedIfErased(scope: Scope, tree: Tree, writer: string): Promise<void> {
   const erased = await fencesOf(scope.db).findOne(
     { _id: treeIdOf(tree.tenantId, tree.rootExecutionId), erasedAt: { $ne: null } },
-    scope.session === undefined ? {} : { session: scope.session },
+    // no session outside a transaction: the driver reads `session: undefined` as none
+    { session: scope.session },
   );
   if (erased !== null) throw erasedWriteOf(tree, writer);
 }

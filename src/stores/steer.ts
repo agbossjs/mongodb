@@ -194,8 +194,9 @@ export async function clearedSteer(
     [{ $unset: "pendingSteer" }],
     // the driver's default: the document as it was, so the directive removed
   );
-  if (before === null) await refusedIfErased({ db }, tree, "clearSteer");
-  return steerOfDocument(before, tree);
+  if (before !== null) return steerOfDocument(before, tree);
+  await refusedIfErased({ db }, tree, "clearSteer");
+  return undefined;
 }
 
 /** The tree's directive, one read. */
