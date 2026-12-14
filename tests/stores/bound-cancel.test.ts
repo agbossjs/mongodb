@@ -99,6 +99,30 @@ describe("a bound cancel writes only with its mark", () => {
   });
 });
 
+describe("a cancel of an erased tree (#1604)", () => {
+  it("is refused, bound or not, with or without its history document, naming the tree and requestCancel — nothing written", async () => {
+    const { leases, fences, transitions } = await instance("instance-1");
+    await leases.raiseFrameworkHold(tree("e"), REQUEST);
+    await leases.markErased(tree("e"));
+    const erased = await fences.findOne({ _id: treeIdOf("default", "e") });
+
+    for (const cancel of [
+      () => leases.requestCancel(tree("e")),
+      () => leases.requestCancel(tree("e"), CANCEL),
+      () => leases.requestCancel(tree("e"), undefined, { expectedHoldEpoch: 1 }),
+      () => leases.requestCancel(tree("e"), CANCEL, { expectedHoldEpoch: 1 }),
+    ])
+      await expect(cancel()).rejects.toMatchObject({
+        scopeKey: "write",
+        rootExecutionId: "e",
+        effect: "requestCancel",
+      });
+
+    expect(await fences.findOne({ _id: treeIdOf("default", "e") })).toEqual(erased);
+    expect(await transitions.countDocuments()).toBe(0);
+  });
+});
+
 describe("a bound cancel raced on two instances", () => {
   it("against a latch of the lift: true exactly when the mark is on the document", async () => {
     const one = await instance("instance-1");

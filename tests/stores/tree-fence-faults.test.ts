@@ -293,8 +293,11 @@ describe("an erased tree", () => {
 
     const refused = await rejection(one.effects.runOnce(keyOf(lease, "w"), () => ({ r: 1 })));
     expect(refused).toBeInstanceOf(ExecutionError.Erased);
-    await one.leases.requestCancel(tree("gone"));
-    await one.leases.unpause(tree("gone"));
+    // and every mark after it (agbossjs/agboss#1604): refused, the tree still erased
+    await expect(one.leases.requestCancel(tree("gone"))).rejects.toBeInstanceOf(
+      ExecutionError.Erased,
+    );
+    await expect(one.leases.unpause(tree("gone"))).rejects.toBeInstanceOf(ExecutionError.Erased);
     const page = await one.leases.treesOfScope(
       { kind: ErasureKind.Owner, tenantId: TENANT, ownerId: "o" },
       { limit: 5 },
