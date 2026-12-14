@@ -171,10 +171,7 @@ export const SHARDS = {
   // payload compaction that never strips a document with either (a compare-and-set on its revision), and
   // the keyset of the filtered query
   "execution-history": {
-    mutate: [
-      "src/stores/mongo-execution-history.repository.ts",
-      "src/stores/history/*.ts",
-    ],
+    mutate: ["src/stores/mongo-execution-history.repository.ts", "src/stores/history/*.ts"],
     tests: [CONFORMANCE, "tests/stores/execution-history*.test.ts"],
     contracts: ["executionHistory"],
   },
