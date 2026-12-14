@@ -550,7 +550,7 @@ function storeOn(
 } {
   const document = documentOf(pause);
   // the document as the writes leave it: a transition reads its pause back as kept (#1520)
-  let current: Record<string, unknown> = structuredClone(document) as never;
+  let current: Record<string, unknown> = structuredClone(document);
   const writes: { filter: unknown; update: unknown }[] = [];
   const appended: unknown[] = [];
   const pauses = {
