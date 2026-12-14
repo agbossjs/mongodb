@@ -36,11 +36,14 @@ export const steersOfDocument = (found: unknown): ExecutionSteerEntry[] | undefi
 export const storedSteerOf = (entry: ExecutionSteerEntry): ExecutionSteerEntry =>
   StoredSteer.parse(JSON.parse(JSON.stringify(entry)));
 
-/** The fields of a directive's recording: who, for which agent and when — never what settled it. */
+/**
+ * The fields of a directive's recording: who, for which agent and when — never what settled it. A field the entry
+ * lacks is `undefined` here and written as no field (the client's `ignoreUndefined`), so a merge never blanks one.
+ */
 const recordingOf = (entry: ExecutionSteerEntry): Partial<ExecutionSteerEntry> => ({
-  ...(entry.actor === undefined ? {} : { actor: entry.actor }),
-  ...(entry.targetAgent === undefined ? {} : { targetAgent: entry.targetAgent }),
-  ...(entry.createdAt === undefined ? {} : { createdAt: entry.createdAt }),
+  actor: entry.actor,
+  targetAgent: entry.targetAgent,
+  createdAt: entry.createdAt,
 });
 
 /**
