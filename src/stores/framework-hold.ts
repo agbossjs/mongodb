@@ -15,6 +15,7 @@ import { HoldFields, holdOf } from "./hold-fields.js";
 import { lockedRootToken, logged, sessionOf, type MarkScope } from "./lease-marks.js";
 import { fencesOf, seedStages, type FenceDocument, type Tree } from "./tree-fence.js";
 import { literal } from "./store-time.js";
+import { NOT_ERASED, refusedFirstIn, refusedIfErased } from "./erased-marks.js";
 
 /**
  * The framework's hold of a tree on MongoDB (agbossjs/agboss#1458, ADR-0040): the fields `holdReason`,
@@ -51,11 +52,13 @@ export async function raisedHold(
     readonly transition?: NewStatusTransition | undefined;
   },
 ): Promise<FrameworkHold> {
+  // an erased tree is held by nobody (#1604): refused first, in the raise's transaction
+  await refusedIfErased(scope, tree, "raiseFrameworkHold");
   const rootToken = await lockedRootToken(scope, tree);
   const now = raise.clock.now().getTime();
   const _id = treeIdOf(tree.tenantId, tree.rootExecutionId);
   const before = await fencesOf(scope.db).findOneAndUpdate(
-    { _id },
+    { _id, ...NOT_ERASED },
     [
       ...seedStages(tree),
       {
@@ -92,11 +95,14 @@ export async function latchedLift(
   now: number,
 ): Promise<FrameworkHold | undefined> {
   const latched = await fencesOf(scope.db).findOneAndUpdate(
-    { _id: treeIdOf(tree.tenantId, tree.rootExecutionId), ...isHeld },
+    { _id: treeIdOf(tree.tenantId, tree.rootExecutionId), ...isHeld, ...NOT_ERASED },
     [{ $set: { liftAt: { $ifNull: ["$liftAt", now] } } }],
     { returnDocument: "after" },
   );
-  return latched === null ? undefined : holdOf(HoldFields.parse(latched));
+  if (latched !== null) return holdOf(HoldFields.parse(latched));
+  // unmatched: erased (#1604, the refusal) or not held
+  await refusedIfErased(scope, tree, "latchHoldLift");
+  return undefined;
 }
 
 /** Removes the hold (its epoch stays), in the caller's transaction; the history document only when one was held. */
@@ -105,13 +111,18 @@ export async function clearedHold(
   tree: Tree,
   clear: { readonly clock: StoreClock; readonly transition?: NewStatusTransition | undefined },
 ): Promise<void> {
+  await refusedFirstIn(scope, tree, CLEAR);
   const cleared = await fencesOf(scope.db).updateOne(
-    { _id: treeIdOf(tree.tenantId, tree.rootExecutionId), ...isHeld },
+    { _id: treeIdOf(tree.tenantId, tree.rootExecutionId), ...isHeld, ...NOT_ERASED },
     { $set: { holdReason: null, holdBuild: null, heldAt: null, liftAt: null } },
     sessionOf(scope),
   );
   if (cleared.modifiedCount === 1) await logged(scope, clear);
+  // unmatched: erased (#1604, the refusal) or not held
+  else await refusedIfErased(scope, tree, CLEAR);
 }
+
+const CLEAR = "clearFrameworkHold";
 
 const Held = z.object({ tenantId: z.string(), rootExecutionId: z.string() }).and(HoldFields);
 

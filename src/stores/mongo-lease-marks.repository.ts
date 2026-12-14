@@ -28,7 +28,8 @@ import { settled } from "../connection/outcome.js";
 import { markCancel } from "./cancel-fence.js";
 import { DUPLICATE_KEY, hasCode, treeIdOf } from "./keys.js";
 import type { LeaseDocument } from "./lease-documents.js";
-import { liftPause, markPause, markStop, marked, marksOf, pauseMarksOf } from "./lease-marks.js";
+import { liftPause, markPause, markStop, marked } from "./lease-marks.js";
+import { marksOf, pauseMarksOf } from "./lease-mark-reads.js";
 import { literal } from "./store-time.js";
 
 const Mirror = z.object({

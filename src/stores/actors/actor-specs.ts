@@ -124,8 +124,9 @@ function steersColumn(
   document: Document,
   map: ActorMap,
 ): { set: Document; ids: readonly string[] } {
-  const next = rewrittenActors(ActorShape.History, { steers: document.steers }, map);
-  const changed = JSON.stringify(next) !== JSON.stringify({ steers: document.steers });
+  const steers: unknown = document.steers;
+  const next = rewrittenActors(ActorShape.History, { steers }, map);
+  const changed = JSON.stringify(next) !== JSON.stringify({ steers });
   return {
     set: changed ? { steers: (next as { steers: unknown }).steers } : {},
     ids: actorIdsOf(ActorShape.History, next),

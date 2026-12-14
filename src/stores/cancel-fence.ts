@@ -16,6 +16,12 @@ import { TokenFields, tokenOf } from "./lease-documents.js";
 import { COUNT_CHECK, fencesOf, orSeed, seedStages, type Tree } from "./tree-fence.js";
 import { logged, type MarkScope, type MarkWrite } from "./lease-marks.js";
 import { storeNowOf } from "./store-time.js";
+import {
+  NOT_ERASED,
+  refusedFirstIn,
+  refusedIfErased,
+  upsertedUnlessErased,
+} from "./erased-marks.js";
 
 /**
  * The cancel as a fence on MongoDB (agbossjs/agboss#909, #1117, #1336): a tree's durable cancel request
@@ -40,7 +46,7 @@ const Request = z.object({ cancelRequestedAt: z.date().optional() });
 
 /**
  * Marks the tree's cancel at the store's now: once — a repeat keeps the first `cancelRequestedAt`,
- * which nothing ever unsets. One update that answers the document as it was: the history document
+ * which nothing ever unsets; an erased tree's is refused (agbossjs/agboss#1604, `erased-marks.ts`). One update that answers the document as it was: the history document
  * (#1341d), in the caller's transaction, is written only when this call set the mark. Bound to a hold's
  * epoch (agbossjs/agboss#1552, `expectedHoldEpoch`), the same one update matches only while the tree is
  * held at exactly that epoch with no lift latched — the check and the mark are one atomic command — and
@@ -53,26 +59,38 @@ export async function markCancel(
   expectedHoldEpoch?: number,
 ): Promise<boolean> {
   const isBound = expectedHoldEpoch !== undefined;
-  const before = await fencesOf(scope.db).findOneAndUpdate(
-    {
-      _id: treeIdOf(tree.tenantId, tree.rootExecutionId),
-      ...(isBound ? heldAtEpoch(expectedHoldEpoch) : {}),
-    },
-    [
-      ...seedStages(tree),
-      { $set: { cancelRequestedAt: orSeed("cancelRequestedAt", storeNowOf(write.clock)) } },
-    ],
-    {
-      upsert: !isBound,
-      returnDocument: "before",
-      ...(scope.session === undefined ? {} : { session: scope.session }),
-    },
-  );
-  // bound and unmatched: the tree is not held at that epoch any more (or never was) — nothing written
-  if (isBound && before === null) return false;
+  await refusedFirstIn(scope, tree, WRITER);
+  const marking = () =>
+    fencesOf(scope.db).findOneAndUpdate(
+      {
+        _id: treeIdOf(tree.tenantId, tree.rootExecutionId),
+        ...NOT_ERASED,
+        ...(isBound ? heldAtEpoch(expectedHoldEpoch) : {}),
+      },
+      [
+        ...seedStages(tree),
+        { $set: { cancelRequestedAt: orSeed("cancelRequestedAt", storeNowOf(write.clock)) } },
+      ],
+      {
+        upsert: !isBound,
+        returnDocument: "before",
+        ...(scope.session === undefined ? {} : { session: scope.session }),
+      },
+    );
+  const before = isBound
+    ? await marking()
+    : await upsertedUnlessErased(scope, tree, WRITER, marking);
+  if (isBound && before === null) {
+    // bound and unmatched: erased (#1604, the refusal), or not held at that epoch any more (or never) — nothing written
+    await refusedIfErased(scope, tree, WRITER);
+    return false;
+  }
   if (Request.parse(before ?? {}).cancelRequestedAt === undefined) await logged(scope, write);
   return true;
 }
+
+/** The cancel's name in its refusal (#1604). */
+const WRITER = "requestCancel";
 
 /** A fence document that holds its tree at `epoch` with no lift latched (`liftAt` null or absent). */
 const heldAtEpoch = (epoch: number) => ({

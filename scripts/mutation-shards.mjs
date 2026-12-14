@@ -24,6 +24,7 @@ export const SHARDS = {
       "src/stores/mongo-lease-marks.repository.ts",
       "src/stores/lease-documents.ts",
       "src/stores/lease-marks.ts",
+      "src/stores/{lease-mark-reads,erased-marks}.ts",
       "src/stores/tree-fence.ts",
       "src/stores/hold-fields.ts",
       "src/stores/framework-hold.ts",

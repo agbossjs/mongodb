@@ -16,6 +16,7 @@ import { appendSteerStatus } from "./steer-status.js";
 import { literal } from "./store-time.js";
 import { fencesOf, seedStages, type FenceDocument } from "./tree-fence.js";
 import { readDocument } from "./unreadable.js";
+import { NOT_ERASED, refusedIfErased } from "./erased-marks.js";
 
 /**
  * An operator's pending directive on MongoDB (agbossjs/agboss#1529): the field `pendingSteer` of the tree's
@@ -175,17 +176,25 @@ export async function claimedSteer(
     : undefined;
 }
 
-/** `clearSteer`: the directive removed by one conditional update when it is still `steerId`; the one removed. */
+/**
+ * `clearSteer`: the directive removed by one conditional update when it is still `steerId`; the one removed. An erased
+ * tree's is refused (#1604): `markErased` cleared it, and unmatched the document is read to tell erased from not there.
+ */
 export async function clearedSteer(
   db: Db,
   tree: ExecutionTree,
   steerId: string,
 ): Promise<PendingSteer | undefined> {
   const before = await fencesOf(db).findOneAndUpdate(
-    { _id: treeIdOf(tree.tenantId, tree.rootExecutionId), "pendingSteer.steerId": steerId },
+    {
+      _id: treeIdOf(tree.tenantId, tree.rootExecutionId),
+      "pendingSteer.steerId": steerId,
+      ...NOT_ERASED,
+    },
     [{ $unset: "pendingSteer" }],
     // the driver's default: the document as it was, so the directive removed
   );
+  if (before === null) await refusedIfErased({ db }, tree, "clearSteer");
   return steerOfDocument(before, tree);
 }
 

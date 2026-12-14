@@ -1,10 +1,8 @@
 import {
   InterruptMode,
   type NewStatusTransition,
-  type PauseMarks,
   type PauseRequest,
   type StoreClock,
-  type TreeMarks,
 } from "@agboss/core";
 import type { ExecutionTree } from "@agboss/core/stores";
 import type { ClientSession, Db, Document } from "mongodb";
@@ -13,10 +11,15 @@ import { Collections } from "../connection/collections.js";
 import type { MongoConnection } from "../connection/mongodb-connection.js";
 import { settled } from "../connection/outcome.js";
 import { fencesOf, orSeed, seedStages } from "./tree-fence.js";
-import { HOLD_PROJECTION, HoldFields, holdOf } from "./hold-fields.js";
 import { treeIdOf } from "./keys.js";
 import { TokenFields, tokenOf, type LeaseDocument } from "./lease-documents.js";
 import { appendStatus } from "./status-log.js";
+import {
+  NOT_ERASED,
+  refusedFirstIn,
+  refusedIfErased,
+  upsertedUnlessErased,
+} from "./erased-marks.js";
 import { literal, storeNowOf } from "./store-time.js";
 
 /**
@@ -82,16 +85,26 @@ export async function logged(scope: MarkScope, write: MarkWrite): Promise<void> 
     await appendStatus(scope.db, scope.session, write.transition, write.clock.now());
 }
 
-/** A mark's update: seeds the document, then sets the mark's own fields; answers the document as it was. */
-async function updated(scope: MarkScope, tree: Tree, stage: Document): Promise<Document | null> {
-  return fencesOf(scope.db).findOneAndUpdate(
-    { _id: treeIdOf(tree.tenantId, tree.rootExecutionId) },
-    [...seedStages(tree), stage],
-    {
-      upsert: true,
-      returnDocument: "before",
-      ...(scope.session === undefined ? {} : { session: scope.session }),
-    },
+/**
+ * A mark's update: seeds the document, then sets the mark's own fields; answers the document as it was. Never on an
+ * erased tree (agbossjs/agboss#1604): `NOT_ERASED` in the filter, its refusal told from a first write (`erased-marks.ts`).
+ */
+async function updated(
+  scope: MarkScope,
+  tree: Tree,
+  stage: Document,
+  writer: string,
+): Promise<Document | null> {
+  return upsertedUnlessErased(scope, tree, writer, () =>
+    fencesOf(scope.db).findOneAndUpdate(
+      { _id: treeIdOf(tree.tenantId, tree.rootExecutionId), ...NOT_ERASED },
+      [...seedStages(tree), stage],
+      {
+        upsert: true,
+        returnDocument: "before",
+        ...(scope.session === undefined ? {} : { session: scope.session }),
+      },
+    ),
   );
 }
 
@@ -107,7 +120,8 @@ export async function markStop(
   mode: InterruptMode,
   write: MarkWrite,
 ): Promise<void> {
-  const before = await updated(scope, tree, {
+  await refusedFirstIn(scope, tree, "requestStop");
+  const stop = {
     $set: {
       stopRequestedAt: orSeed("stopRequestedAt", storeNowOf(write.clock)),
       stopMode: {
@@ -118,7 +132,8 @@ export async function markStop(
         ],
       },
     },
-  });
+  };
+  const before = await updated(scope, tree, stop, "requestStop");
   const previous = Before.parse(before ?? {}).stopMode;
   const isEscalated = previous === InterruptMode.AfterStep && mode === IMMEDIATE;
   if (previous === undefined || isEscalated) await logged(scope, write);
@@ -154,35 +169,45 @@ export async function markPause(
 ): Promise<void> {
   const { reason, mode } = request;
   const isImmediate = mode === IMMEDIATE;
+  await refusedFirstIn(scope, tree, "requestPause");
   const rootToken = isImmediate ? await lockedRootToken(scope, tree) : 0;
-  const before = await updated(scope, tree, {
-    $set: {
-      isExternallyPaused: true,
-      externalPauseReason: reason === undefined ? "$$REMOVE" : literal(reason),
-      externalPauseMode: {
-        $cond: [
-          {
-            $and: [
-              { $eq: [{ $ifNull: ["$isExternallyPaused", false] }, true] },
-              { $eq: ["$externalPauseMode", IMMEDIATE] },
-            ],
-          },
-          IMMEDIATE,
-          literal(mode),
-        ],
+  const before = await updated(
+    scope,
+    tree,
+    {
+      $set: {
+        isExternallyPaused: true,
+        externalPauseReason: reason === undefined ? "$$REMOVE" : literal(reason),
+        externalPauseMode: {
+          $cond: [
+            {
+              $and: [
+                { $eq: [{ $ifNull: ["$isExternallyPaused", false] }, true] },
+                { $eq: ["$externalPauseMode", IMMEDIATE] },
+              ],
+            },
+            IMMEDIATE,
+            literal(mode),
+          ],
+        },
+        fencedThroughToken: isImmediate
+          ? { $max: [{ $ifNull: ["$fencedThroughToken", 0] }, rootToken] }
+          : "$fencedThroughToken",
       },
-      fencedThroughToken: isImmediate
-        ? { $max: [{ $ifNull: ["$fencedThroughToken", 0] }, rootToken] }
-        : "$fencedThroughToken",
     },
-  });
+    "requestPause",
+  );
   if (Before.parse(before ?? {}).isExternallyPaused !== true) await logged(scope, write);
 }
 
-/** Lifts the pause in one update; the fence stays. The history document only when a pause was lifted. */
+/**
+ * Lifts the pause in one update; the fence stays. The history document only when a pause was lifted. An erased tree's
+ * unpause is refused (#1604): unmatched, the document is read to tell an erased tree from one not paused.
+ */
 export async function liftPause(scope: MarkScope, tree: Tree, write: MarkWrite): Promise<void> {
+  await refusedFirstIn(scope, tree, UNPAUSE);
   const lifted = await fencesOf(scope.db).updateOne(
-    { _id: treeIdOf(tree.tenantId, tree.rootExecutionId), isExternallyPaused: true },
+    { _id: treeIdOf(tree.tenantId, tree.rootExecutionId), isExternallyPaused: true, ...NOT_ERASED },
     {
       $set: { isExternallyPaused: false },
       $unset: { externalPauseReason: "", externalPauseMode: "" },
@@ -190,74 +215,12 @@ export async function liftPause(scope: MarkScope, tree: Tree, write: MarkWrite):
     scope.session === undefined ? {} : { session: scope.session },
   );
   if (lifted.modifiedCount === 1) await logged(scope, write);
+  else await refusedIfErased(scope, tree, UNPAUSE);
 }
+
+const UNPAUSE = "unpause";
 
 const Before = z.object({
   stopMode: z.enum(InterruptMode).optional(),
   isExternallyPaused: z.boolean().optional(),
 });
-
-const Marks = HoldFields.extend({
-  cancelRequestedAt: z.date().optional(),
-  stopMode: z.enum(InterruptMode).optional(),
-  isExternallyPaused: z.boolean().optional(),
-  externalPauseReason: z.string().optional(),
-  externalPauseMode: z.enum(InterruptMode).optional(),
-  fencedThroughToken: z.number().int().optional(),
-});
-
-/** The fields the marks read. */
-const MARK_FIELDS = {
-  ...HOLD_PROJECTION,
-  cancelRequestedAt: 1,
-  stopMode: 1,
-  isExternallyPaused: 1,
-  externalPauseReason: 1,
-  externalPauseMode: 1,
-  fencedThroughToken: 1,
-} as const;
-
-const pauseOf = (marks: z.infer<typeof Marks>): PauseMarks => ({
-  ...(holdOf(marks) === undefined ? {} : { hold: holdOf(marks) }),
-  ...(marks.isExternallyPaused === true
-    ? {
-        pause: {
-          ...(marks.externalPauseReason === undefined ? {} : { reason: marks.externalPauseReason }),
-          mode:
-            marks.externalPauseMode === InterruptMode.Immediate
-              ? InterruptMode.Immediate
-              : InterruptMode.AfterStep,
-        },
-      }
-    : {}),
-  ...(marks.fencedThroughToken === undefined
-    ? {}
-    : { fencedThroughToken: marks.fencedThroughToken }),
-});
-
-/** Both marks and the pause of the tree's lease document, in one read. */
-export async function marksOf(db: Db, tree: Tree): Promise<TreeMarks> {
-  const found = await fencesOf(db).findOne(
-    { _id: treeIdOf(tree.tenantId, tree.rootExecutionId) },
-    { projection: MARK_FIELDS },
-  );
-  if (found === null) return { isCancelRequested: false };
-  const marks = Marks.parse(found);
-  return {
-    isCancelRequested: marks.cancelRequestedAt !== undefined,
-    ...(marks.stopMode === undefined ? {} : { stop: { mode: marks.stopMode } }),
-    ...pauseOf(marks),
-  };
-}
-
-/** The tree's external pause and its fence, and the framework's hold beside them (#1458). */
-export async function pauseMarksOf(db: Db, tree: Tree): Promise<PauseMarks> {
-  const marks = await marksOf(db, tree);
-  return {
-    ...(marks.hold === undefined ? {} : { hold: marks.hold }),
-    ...(marks.pause === undefined ? {} : { pause: marks.pause }),
-    ...(marks.fencedThroughToken === undefined
-      ? {}
-      : { fencedThroughToken: marks.fencedThroughToken }),
-  };
-}

@@ -190,11 +190,22 @@ describe("the marks' updates", () => {
     await markStop({ db: withSession.db, session: SESSION }, TREE, InterruptMode.Immediate, write);
     await markStop({ db: without.db, session: undefined }, TREE, InterruptMode.Immediate, write);
 
-    expect(withSession.log[0]?.[4]).toStrictEqual({
+    // in a transaction the erased refusal is read first (#1604); outside one the write's filter is the check
+    const erasedRead = [
+      Collections.TreeFences,
+      "findOne",
+      { _id: ID, erasedAt: { $ne: null } },
+      { session: SESSION },
+    ];
+    expect(withSession.log[0]).toStrictEqual(erasedRead);
+    expect(withSession.log[1]?.[2]).toStrictEqual({ _id: ID, erasedAt: null });
+    expect(withSession.log[1]?.[4]).toStrictEqual({
       upsert: true,
       returnDocument: "before",
       session: SESSION,
     });
+    expect(without.log[0]?.[1]).toBe("findOneAndUpdate");
+    expect(without.log[0]?.[2]).toStrictEqual({ _id: ID, erasedAt: null });
     expect(without.log[0]?.[4]).toStrictEqual({ upsert: true, returnDocument: "before" });
   });
 
@@ -209,7 +220,9 @@ describe("the marks' updates", () => {
       await markPause({ db, session: SESSION }, TREE, request, write);
 
       // an Immediate pause first writes the root's lease (to read its token under the lock), then the fence
-      const fence = log.find((one) => one[0] === Collections.TreeFences);
+      const fence = log.find(
+        (one) => one[0] === Collections.TreeFences && one[1] === "findOneAndUpdate",
+      );
       const stages = fence?.[3] as { $set: Record<string, unknown> }[];
       expect(stages.at(-1)).toStrictEqual({
         $set: {
@@ -245,14 +258,22 @@ describe("the marks' updates", () => {
     const command = [
       Collections.TreeFences,
       "updateOne",
-      { _id: ID, isExternallyPaused: true },
+      { _id: ID, isExternallyPaused: true, erasedAt: null },
       {
         $set: { isExternallyPaused: false },
         $unset: { externalPauseReason: "", externalPauseMode: "" },
       },
     ];
-    expect(withSession.log[0]).toStrictEqual([...command, { session: SESSION }]);
-    expect(without.log[0]).toStrictEqual([...command, {}]);
+    expect(withSession.log).toStrictEqual([
+      [
+        Collections.TreeFences,
+        "findOne",
+        { _id: ID, erasedAt: { $ne: null } },
+        { session: SESSION },
+      ],
+      [...command, { session: SESSION }],
+    ]);
+    expect(without.log).toStrictEqual([[...command, {}]]);
   });
 });
 
