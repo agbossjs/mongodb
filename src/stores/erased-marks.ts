@@ -1,5 +1,4 @@
-import { erasedFencedOf } from "@agboss/core/stores";
-import type { ExecutionError } from "@agboss/core";
+import { erasedWriteOf } from "@agboss/core/stores";
 import type { ClientSession, Db } from "mongodb";
 import { DUPLICATE_KEY, hasCode, treeIdOf } from "./keys.js";
 import { fencesOf, type Tree } from "./tree-fence.js";
@@ -24,17 +23,6 @@ import { fencesOf, type Tree } from "./tree-fence.js";
 
 /** The filter part every mark's write carries: the document is not erased (`erasedAt` absent or `null`). */
 export const NOT_ERASED = { erasedAt: null } as const;
-
-/** The refusal of `writer`'s mark: `ExecutionError.Erased`, naming the tree and the writer, never a value (the core's `erasedWriteOf`). */
-export const erasedWriteOf = (tree: Tree, writer: string): ExecutionError.Erased =>
-  erasedFencedOf({
-    scopeKey: "write",
-    tenantId: tree.tenantId,
-    leaseExecutionId: tree.rootExecutionId,
-    rootExecutionId: tree.rootExecutionId,
-    token: 0,
-    name: writer,
-  });
 
 /** Where a mark runs: the database, and its transaction's session when it has one. */
 interface Scope {

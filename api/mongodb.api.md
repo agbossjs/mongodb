@@ -91,6 +91,7 @@ import { HoldShift } from '@agboss/core/stores';
 import { IdempotencyRunOutcome } from '@agboss/core';
 import { IdGenerator } from '@agboss/core';
 import { InterruptMode } from '@agboss/core';
+import { LatestByStepCheckpointSaver } from '@agboss/core/stores';
 import { LedgerEntry } from '@agboss/core';
 import { Logger } from '@agboss/core';
 import { MeshRequestKey } from '@agboss/core';
@@ -333,7 +334,7 @@ export interface MongoAppliedMigrationReport {
 }
 
 // @public
-export class MongoCheckpointSaver extends BaseCheckpointSaver {
+export class MongoCheckpointSaver extends BaseCheckpointSaver implements LatestByStepCheckpointSaver {
     constructor(connection: MongoConnection);
     static readonly dataMap: DataMap;
     deleteThread(rootExecutionId: string): Promise<void>;
