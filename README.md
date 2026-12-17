@@ -191,7 +191,7 @@ export const driver = MongoDriver({
   database: "desk", // or env("MONGODB_DATABASE"), read once at start; default: the URL's database, else "agboss"
   transactionReadConcern: MongoTransactionReadConcern.Snapshot, // Snapshot (default) or Majority
   schemaSetup: SchemaSetup.Check, // SchemaSetup.Check (default) or SchemaSetup.MigrateOnStart
-  timeouts: { watchLiveness: sec(10) }, // the longest a silently dead change stream goes unnoticed: 10 s (default), 2 to 3600 s
+  timeouts: { watchLiveness: sec(10) }, // the longest a silently dead change stream goes unnoticed: 10 s (default), 2 to 3600 s, rounded to whole seconds
 });
 ```
 
@@ -263,7 +263,8 @@ pods need no right to change the schema:
 - `schemaSetup: SchemaSetup.MigrateOnStart` migrates first, held to `migrate`'s rule (agbossjs/agboss#1104,
   #1260): with migrations pending, the start waits for live leases to lapse — twice the longest time a
   live lease has left, at least one minute, at most ten, polled each second on the application's
-  `Clock` — and fails with `MongoLiveLeasesError` if one is still live;
+  `Clock` ([`live-leases.ts`](https://github.com/agbossjs/mongodb/blob/main/src/connection/live-leases.ts)) — and fails with `MongoLiveLeasesError`
+  if one is still live;
 - a connection built without a `Clock` (a script: `new MongoConnection({ url })`) cannot wait and
   refuses at once, as `migrate` does; `allowLiveLeases: true` in its settings migrates over live leases.
 
@@ -298,11 +299,13 @@ when you prune or empty that collection by hand:
 - without it, or with a `prunedBefore` that is no date, every save and prune fails closed with
   `MongoLedgerMarkMissingError` (`mongodb.ledger-mark-missing`) — nothing counted, nothing deleted — and a
   restart does not seed it again;
-- the error's message is the remedy: put it back with a mark no lower than any prune's cutoff
-  (`now − retention.costLedgerEntries`);
-- **dropping** `agboss_cost_entries` loses its entries with the mark (agbossjs/agboss#832): a start that
-  makes it again while `agboss_cost_counters` holds spend records when it was made again
-  (`recreatedAt`), and the message names that time as the mark to put back. Only a database with no
+- the error's message is the remedy: put it back with a mark no lower than any prune's cutoff — now
+  minus the `ledgerEntriesTtl` of the application's `@DatabaseStorage`, the ledger's retention (beside a
+  storage, `@Application({ retention: { costLedgerEntries } })` is `[storage.retention-conflict]`);
+- **dropping** `agboss_cost_entries` loses its entries with the mark (agbossjs/agboss#832). When a start
+  makes the collection again while `agboss_cost_counters` still holds spend, it writes no mark but
+  records the time it was made again (`recreatedAt`); every save and prune then fails closed the same
+  way, and the message names that time as the mark to put back. Only a database with no
   counters starts at the epoch, "never pruned".
 
 ### What must the MongoDB deployment itself give @agboss/mongodb?
@@ -380,17 +383,19 @@ the `actorIds` field of every document that names one, under a multikey index (`
 - a write that still names an anonymised actor is rewritten to the pseudonym in its own transaction,
   from the rewrites read in the same snapshot;
 - a guarded write and an anonymisation of the same actor meet on one marker document
-  (`agboss_actor_markers`, one per tenant and per bucket of 64 actor ids,
+  (`agboss_actor_markers`: each tenant's actor ids are spread over 64 buckets by the first byte of
+  their SHA-256, one marker document per tenant and bucket,
   [`actor-guard.ts`](https://github.com/agbossjs/mongodb/blob/main/src/stores/actors/actor-guard.ts)), so a
   write that began before the rewrite conflicts and runs again on a snapshot that holds it — no raw id
-  slips through. The price is a retried write conflict between writes naming actors of one bucket.
+  slips through. The price is a retried write conflict between writes naming actors that share a bucket.
 
 ## How does @agboss/mongodb behave per operation?
 
-`@agboss/mongodb` states for each operation what makes it safe on MongoDB: how a fence is checked, how
-a write of unknown outcome is read, how transactions are retried, how a queued child wakes the other
-instances, how a dead connection is noticed and how text is kept. The answers below follow the code of
-each store and of the connection, and each one names the file it comes from.
+`@agboss/mongodb` makes every operation safe on MongoDB by writing where it must lock (a fence check is a
+write), reading every failed write as unknown unless the server proves it was not applied, and
+retrying only what the driver and the server can retry exactly once. The sections below give each rule
+— fence checks, unknown outcomes, retries, the queue's wake-ups, dead connections, text — with the file
+it comes from.
 
 ### How does @agboss/mongodb check a fence?
 
@@ -420,7 +425,8 @@ because no lease serializes two executions on one key.
 every single-command write outside a transaction, and every transaction's commit. Only an error that
 proves the write was not applied is rethrown as it is; every other one is `StoreError.OutcomeUnknown`
 (source `Transport`), and under a lease the holder hands the tree over. A write inside a transaction is
-left to its commit. The client's `socketTimeoutMS` is forced to 300 s.
+left to its commit. The client's `socketTimeoutMS` is forced to 300 s
+([`concerns.ts`](https://github.com/agbossjs/mongodb/blob/main/src/connection/concerns.ts)).
 
 - Known server codes: 2, 9, 14 and 40 (refusals of a command's form), for every write; and 112, 121,
   11000, 11001 and 12582 (a write conflict, a validation failure, duplicate keys), for a write of one
@@ -471,7 +477,7 @@ sweep. A lost wake-up costs at most a sweep — the child stays queued.
 
 `@agboss/mongodb` notices a half-open connection of the queue's watch — no FIN, no RST, behind a NAT or a
 load balancer — within the liveness bound: `MongoDriver({ timeouts: { watchLiveness } })`, 10 s by
-default, 2 to 3600 s ([`settings.ts`](https://github.com/agbossjs/mongodb/blob/main/src/connection/settings.ts);
+default, 2 to 3600 s, rounded to whole seconds ([`settings.ts`](https://github.com/agbossjs/mongodb/blob/main/src/connection/settings.ts);
 agbossjs/agboss#789). The driver alone takes about 40 s to see such a connection
 ([the test](https://github.com/agbossjs/mongodb/blob/main/tests/stores/queue-watch-silent-death.test.ts)).
 
