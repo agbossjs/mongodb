@@ -48,7 +48,7 @@ export interface MongoDurabilityErrorOptions {
  * The connection string asks for a write concern, read concern or read preference under which an
  * acknowledged write can be rolled back, or a read can see one that will be: `w` other than
  * `majority`, `journal=false`, a read concern weaker than `majority`, a read preference other than
- * `primary`. The application does not start — remove the option from the `url`; the
+ * `primary`. The application does not start — remove the option from the connection string (`MongoDriver`'s `url`, `MONGODB_URL`); the
  * connection sets `w=majority`, `journal=true`, read concern `majority` itself.
  */
 export class MongoDurabilityError extends AGBossError {
@@ -251,10 +251,11 @@ export interface MongoLiveLeasesErrorOptions {
  * running work. A schema upgrade is stop every old instance, then migrate, then deploy
  * (agbossjs/agboss#1104, ADR-0034): a running old instance writes documents the new schema's
  * guarantees do not cover — a cancel it never reads, a pause without `channel`. Nothing was
- * applied. Stop the old instances (let their leases lapse) and run again; `allowLiveLeases: true` /
- * `--allow-live-leases` (the settings' `allowLiveLeases`
- * for a start) migrates anyway. An idle old instance holds no lease: this check does not
- * see it.
+ * applied. Stop the old instances (let their leases lapse) and run again; `--allow-live-leases`
+ * (`agboss-mongodb migrate`, `agboss migrate db`) or `allowLiveLeases: true` (`migrateMongodb`, a
+ * hand-built `MongoConnection`'s settings) migrates anyway — a `MongoDriver` start with
+ * `SchemaSetup.MigrateOnStart` has no override. An idle old instance holds no lease: this check
+ * does not see it.
  */
 export class MongoLiveLeasesError extends AGBossError {
   static override readonly code = "mongodb.live-leases" as const;
@@ -268,7 +269,7 @@ export class MongoLiveLeasesError extends AGBossError {
   constructor(options: MongoLiveLeasesErrorOptions) {
     const others = options.count > options.holders.length ? " and others" : "";
     super(
-      `${String(options.count)} live execution lease(s) held by ${options.holders.join(", ")}${others}: an instance of the previous version is still running — stop every old instance, run the migration, then deploy the new version (ADR-0034); to migrate anyway pass allowLiveLeases: true (agboss-mongodb migrate --allow-live-leases; for a start with MigrateOnStart: allowLiveLeases in the connection's settings)`,
+      `${String(options.count)} live execution lease(s) held by ${options.holders.join(", ")}${others}: an instance of the previous version is still running — stop every old instance, run the migration, then deploy the new version (ADR-0034); to migrate anyway pass --allow-live-leases (agboss-mongodb migrate, agboss migrate db) or allowLiveLeases: true (migrateMongodb, a hand-built MongoConnection's settings); a MongoDriver start with SchemaSetup.MigrateOnStart has no override — stop the old instances`,
       { cause: options.cause },
     );
     this.count = options.count;
@@ -292,7 +293,7 @@ export interface MongoLedgerMarkMissingErrorOptions {
  * while `agboss_cost_counters` held spend (agbossjs/agboss#832: its entries are gone, so it cannot
  * tell a counted or pruned entry from a new one): a save adds nothing and fails, and a prune
  * deletes nothing. A restart never seeds it again. Put it back with a mark no lower than any
- * prune's cutoff (`now − retention.costLedgerEntries` covers every prune the sweep made); for a dropped
+ * prune's cutoff (now minus the `@DatabaseStorage`'s `ledgerEntriesTtl` covers every prune the sweep made); for a dropped
  * collection, the time it was made again.
  */
 export class MongoLedgerMarkMissingError extends AGBossError {
@@ -319,6 +320,6 @@ export class MongoLedgerMarkMissingError extends AGBossError {
       found.malformed === true
         ? 'agboss_cost_entries\'s "\\u0000pruned-before" document has no date in prunedBefore'
         : 'agboss_cost_entries has no "\\u0000pruned-before" document';
-    return `the ledger's pruning mark is missing (${what}): nothing was added — put it back with a mark no lower than any prune's cutoff, e.g. db.agboss_cost_entries.replaceOne({ _id: "\\u0000pruned-before" }, { prunedBefore: new Date(Date.now() - 86400000) }, { upsert: true }) for the default retention.costLedgerEntries of a day`;
+    return `the ledger's pruning mark is missing (${what}): nothing was added — put it back with a mark no lower than any prune's cutoff, e.g. db.agboss_cost_entries.replaceOne({ _id: "\\u0000pruned-before" }, { prunedBefore: new Date(Date.now() - 86400000) }, { upsert: true }) when the @DatabaseStorage's ledgerEntriesTtl is a day (hours(24)) — use your own ledgerEntriesTtl`;
   }
 }

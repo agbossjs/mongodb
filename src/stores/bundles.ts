@@ -15,16 +15,15 @@ import { MongoPausedExecutionRepository } from "./mongo-paused-execution.reposit
 import { MongoRateLimitRepository } from "./mongo-rate-limit.repository.js";
 
 /**
- * The stores of `@agboss/mongodb` as lists to spread into `@Application({ providers })`
- * (agbossjs/agboss#891) — each class still listed by name, so `agboss describe` prints every one.
+ * The stores `MongoDriver` provides (agbossjs/agboss#1321), as lists — each class named, so
+ * `agboss describe` prints every one. They are chosen through the driver of the application's
+ * `@DatabaseStorage`, never listed in `@Application({ providers })` (`[storage.providers-conflict]`).
  */
 
 /**
  * The durable stores: every store but the coordination ones (the leases, the child queue, the rate
- * limits) and the two that check the lease in their own transaction (the fenced effects, the
- * outbound calls) — what an application lists beside `@agboss/redis`'s
- * `REDIS_COORDINATION_STORES`, with `provide(EXECUTION_ID_STORE, MongoExecutionLeaseRepository)`
- * for the execution ids.
+ * limits), which a `@ClusterStorage` replaces, and the two that check the lease in their own
+ * transaction (the fenced effects, the outbound calls).
  */
 export const MONGODB_DURABLE_STORES = [
   MongoExecutionRecordRepository,
@@ -39,7 +38,7 @@ export const MONGODB_DURABLE_STORES = [
   MongoA2ADirectMessageRepository,
 ] as const;
 
-/** Every store of the package: a whole application on MongoDB alone. */
+/** Every store of the package, the ones `MongoDriver` provides: a whole application on MongoDB alone. */
 export const MONGODB_STORES = [
   MongoExecutionLeaseRepository,
   MongoChildExecutionQueueRepository,

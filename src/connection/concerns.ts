@@ -53,11 +53,11 @@ function writeProblemsOf(writeConcern: ClientConcerns["writeConcern"]): string[]
   const w = writeConcern?.w;
   if (w !== undefined && w !== "majority")
     problems.push(
-      `write concern w=${String(w)}: a write acknowledged by fewer than a majority is rolled back on failover — remove w from the driver's url (the connection sets w=majority)`,
+      `write concern w=${String(w)}: a write acknowledged by fewer than a majority is rolled back on failover — remove w from the connection string (MongoDriver's url, MONGODB_URL) (the connection sets w=majority)`,
     );
   if (writeConcern?.journal === false)
     problems.push(
-      "journal=false: a write acknowledged before it is on the journal is lost on a crash — remove it from the driver's url",
+      "journal=false: a write acknowledged before it is on the journal is lost on a crash — remove it from the connection string (MongoDriver's url, MONGODB_URL)",
     );
   return problems;
 }
@@ -68,12 +68,12 @@ function readProblemsOf(concerns: ClientConcerns): string[] {
   const level = concerns.readConcern?.level;
   if (level !== undefined && !DURABLE_READS.has(level))
     problems.push(
-      `read concern ${level}: a read can see a write that a failover rolls back — remove readConcernLevel from the driver's url (the connection reads at majority)`,
+      `read concern ${level}: a read can see a write that a failover rolls back — remove readConcernLevel from the connection string (MongoDriver's url, MONGODB_URL) (the connection reads at majority)`,
     );
   const mode = concerns.readPreference?.mode;
   if (mode !== undefined && mode !== "primary")
     problems.push(
-      `read preference ${mode}: a secondary can be behind the primary — a lease or an effect read there is stale; remove readPreference from the driver's url`,
+      `read preference ${mode}: a secondary can be behind the primary — a lease or an effect read there is stale; remove readPreference from the connection string (MongoDriver's url, MONGODB_URL)`,
     );
   return problems;
 }
@@ -86,7 +86,7 @@ function readProblemsOf(concerns: ClientConcerns): string[] {
 function retryProblemsOf(concerns: ClientConcerns): string[] {
   return concerns.options?.retryWrites === false
     ? [
-        "retryWrites=false: a write whose reply a failover lost is not retried exactly once — its outcome is unknown; remove retryWrites from the driver's url",
+        "retryWrites=false: a write whose reply a failover lost is not retried exactly once — its outcome is unknown; remove retryWrites from the connection string (MongoDriver's url, MONGODB_URL)",
       ]
     : [];
 }
