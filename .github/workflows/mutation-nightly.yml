@@ -54,7 +54,7 @@ jobs:
     env:
       MUTATION_SHARD: ${{ matrix.shard }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Start MongoDB 7 (replica set rs0 on 27017-27019, standalone on 27020)
         run: .github/start-mongo.sh
@@ -67,13 +67,13 @@ jobs:
 
       - name: Check out agbossjs/agboss at the pinned SHA
         if: steps.pin.outputs.source != 'registry'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: agbossjs/agboss
           ref: ${{ steps.pin.outputs.sha }}
           path: .agboss-source
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -106,7 +106,7 @@ jobs:
         run: node scripts/stryker-timeouts.mjs --rerun --stryker scripts/mutation-run.mjs reports/mutation/${{ matrix.shard }}.json
 
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mutation-report-${{ matrix.shard }}
           path: reports/mutation/
