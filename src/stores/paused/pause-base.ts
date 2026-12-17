@@ -22,7 +22,7 @@ import { idOf } from "../keys.js";
 import {
   pauseIdOf,
   pauseOfDocument,
-  returnedPause,
+  keptPause,
   writtenFieldsOf,
   type PauseDocument,
 } from "./pause-documents.js";
@@ -122,8 +122,8 @@ export abstract class MongoPauseBase extends PausedExecutionRepository {
       const recorded = await pauses.updateOne({ _id, ...guard }, update, { session });
       if (recorded.matchedCount === 0) return undefined;
       await this.appendNotices(transaction, change.pause, change.notices);
-      // a copy: the caller's own `at` and deadline instances are never inside what comes back
-      return returnedPause(change.pause);
+      // as kept: the guard may have written a pseudonym where the plan named an anonymised actor (#1520)
+      return keptPause(pauses, _id, session);
     });
   }
 

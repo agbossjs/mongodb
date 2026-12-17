@@ -38,6 +38,8 @@ function marking(before: object | null) {
       calls.push(args);
       return Promise.resolve(before);
     },
+    // the erased refusal read first in a transaction (#1604): not erased
+    findOne: () => Promise.resolve(null),
   };
   return { db: { collection: () => collection } as never, calls };
 }
@@ -61,6 +63,8 @@ describe("markCancel", () => {
     await markCancel({ db, session: undefined }, TREE, { clock: CLOCK, transition: undefined });
 
     expect(calls[0]?.[2]).toStrictEqual({ upsert: true, returnDocument: "before" });
+    // never on an erased tree (#1604): the filter is the check
+    expect(calls[0]?.[0]).toStrictEqual({ _id: treeIdOf("default", "root-1"), erasedAt: null });
   });
 
   it("writes the history document when this call set the mark, and not when the mark was there", async () => {

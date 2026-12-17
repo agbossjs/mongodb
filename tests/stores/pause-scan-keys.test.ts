@@ -111,6 +111,17 @@ describe("agbossjs/agboss#81: a scan's filter implies the partial index that ser
   });
 });
 
+describe("agbossjs/agboss#1520: a listing of one pause id reads `by_pause_id`", () => {
+  it("across tenants", async () => {
+    const connection = connectionTo(database.url());
+    const log = commandsOf(connection);
+    const store = new MongoPausedExecutionRepository(connection, new VirtualClock());
+
+    await store.findPageOfAllTenants({ statuses: [PauseStatus.Pending], pauseId: "p-7" }, 5);
+    expect(await planOf(log, Collections.Pauses)).toContain('"indexName":"by_pause_id"');
+  });
+});
+
 describe("agbossjs/agboss#81: the retention of closed pauses", () => {
   it("removes a closed pause with no live mailbox, though another pause's mailbox is live", async () => {
     await insertTakenRow(dbOf(), "closed", 1, NINE);

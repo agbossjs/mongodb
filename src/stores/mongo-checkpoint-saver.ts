@@ -1,5 +1,4 @@
 import { Injectable } from "@agboss/core";
-import type { RunnableConfig } from "@langchain/core/runnables";
 import {
   BaseCheckpointSaver,
   copyCheckpoint,
@@ -8,8 +7,10 @@ import {
   type CheckpointListOptions,
   type CheckpointMetadata,
   type CheckpointTuple,
+  type LatestByStepCheckpointSaver,
   type PendingWrite,
-} from "@langchain/langgraph-checkpoint";
+  type RunnableConfig,
+} from "@agboss/core/stores";
 import { Binary, type Collection } from "mongodb";
 import { Collections } from "../connection/collections.js";
 import { MongoConnection } from "../connection/mongodb-connection.js";
@@ -53,7 +54,10 @@ const withVersions = (checkpoint: Checkpoint, newVersions: ChannelVersions): Che
  * recovery continues a `running` tree from its last checkpoint.
  */
 @Injectable({ deps: [MongoConnection], effect: "writes-db" })
-export class MongoCheckpointSaver extends BaseCheckpointSaver {
+export class MongoCheckpointSaver
+  extends BaseCheckpointSaver
+  implements LatestByStepCheckpointSaver
+{
   /** What this store keeps and what an erasure does to it (agbossjs/agboss#1470). */
   static readonly dataMap: DataMap = CHECKPOINT_DATA_MAP;
 

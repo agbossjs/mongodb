@@ -1,4 +1,4 @@
-import type { PendingWrite } from "@langchain/langgraph-checkpoint";
+import type { PendingWrite } from "@agboss/core/stores";
 import { Binary, type AnyBulkWriteOperation } from "mongodb";
 import { idOf } from "../keys.js";
 import { writeIndexOf, type WriteDocument } from "./checkpoint-documents.js";

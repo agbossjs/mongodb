@@ -27,7 +27,7 @@ import {
   unfinishedJobs,
 } from "./erasure/erasure-jobs.js";
 import { markedErased, scopedTrees } from "./erasure/erasure-trees.js";
-import { MongoHoldLeases } from "./mongo-hold-leases.repository.js";
+import { MongoSteerLeases } from "./mongo-steer-leases.repository.js";
 
 /**
  * The erasure state of the lease store (agbossjs/agboss#1469, #1471, ADR-0037): the base of
@@ -36,7 +36,7 @@ import { MongoHoldLeases } from "./mongo-hold-leases.repository.js";
  * read from the fence documents, which an erasure keeps, so a crashed erasure finds them again; `markErased`
  * sets the irreversible `erasedAt` of a tree's fence document.
  */
-export abstract class MongoErasureLeases extends MongoHoldLeases {
+export abstract class MongoErasureLeases extends MongoSteerLeases {
   openErasure(request: ErasureOpen): Promise<ErasureJob> {
     const now = this.clock.now().getTime();
     return this.connection.inTransaction(async ({ db, session }) => {

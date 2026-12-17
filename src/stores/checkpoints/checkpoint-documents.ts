@@ -1,11 +1,11 @@
-import type { RunnableConfig } from "@langchain/core/runnables";
 import {
   WRITES_IDX_MAP,
   type Checkpoint,
   type CheckpointListOptions,
   type CheckpointMetadata,
   type CheckpointTuple,
-} from "@langchain/langgraph-checkpoint";
+  type RunnableConfig,
+} from "@agboss/core/stores";
 import { Binary, type Filter } from "mongodb";
 import { z } from "zod";
 
@@ -190,6 +190,6 @@ export const configOf = (
   configurable: { thread_id: threadId, checkpoint_ns: namespace, checkpoint_id: checkpointId },
 });
 
-/** The index of the `position`-th write of a task to `channel` (special channels: LangGraph's map). */
+/** The index of the `position`-th write of a task to `channel` (special channels: LangGraph's `WRITES_IDX_MAP`, re-exported by `@agboss/core/stores`, agbossjs/agboss#1599). */
 export const writeIndexOf = (channel: string, position: number): number =>
   WRITES_IDX_MAP[channel] ?? position;

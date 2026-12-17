@@ -1,4 +1,4 @@
-import type { BaseCheckpointSaver } from "@langchain/langgraph-checkpoint";
+import type { BaseCheckpointSaver } from "@agboss/core/stores";
 import { RecordingLogger } from "../support/recording-logger.js";
 import { RandomIdGenerator } from "@agboss/core";
 import { storeConformance, StoreCapability } from "@agboss/core/testing/contracts";

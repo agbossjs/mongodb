@@ -130,6 +130,8 @@ const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescr
     index("by_external_ref", ascending("externalRef", "seq"), false, {
       externalRef: { $exists: true },
     }),
+    // schema 2 (agbossjs/agboss#1520): a listing of one pause's id, across tenants or within one, in insertion order
+    index("by_pause_id", ascending("pauseId", "seq")),
   ],
   [Collections.PauseNotices]: () => [
     index("due", ascending("isDead", "nextAttemptAt")),

@@ -62,7 +62,7 @@ const versionDocumentOf = (database: string) =>
   onDatabase(database, (db) => versionsIn(db).findOne({ _id: "agboss" }));
 
 describe("agbossjs/agboss#891 AC1: the schema's version", () => {
-  it("AC1: migrateMongodb makes every collection and writes version 1; a second run applies nothing", async () => {
+  it("AC1: migrateMongodb makes every collection and writes version 2; a second run applies nothing", async () => {
     const database = freshDatabase();
 
     const first = await migrateMongodb({ url: REPLICA_SET_URL, database });
@@ -70,26 +70,29 @@ describe("agbossjs/agboss#891 AC1: the schema's version", () => {
 
     expect(first).toEqual({
       database,
-      applied: [{ version: 1, name: "baseline_0_1_2" }],
-      version: 1,
+      applied: [
+        { version: 1, name: "baseline_0_1_2" },
+        { version: 2, name: "pauses_by_pause_id" },
+      ],
+      version: 2,
     });
-    expect(second).toEqual({ database, applied: [], version: 1 });
-    expect(await versionDocumentOf(database)).toMatchObject({ _id: "agboss", version: 1 });
+    expect(second).toEqual({ database, applied: [], version: 2 });
+    expect(await versionDocumentOf(database)).toMatchObject({ _id: "agboss", version: 2 });
     const names = await onDatabase(database, async (db) =>
       (await db.listCollections({}, { nameOnly: true }).toArray()).map((info) => info.name),
     );
     expect(names).toEqual(expect.arrayContaining(Object.values(Collections)));
   });
 
-  it("AC1: concurrent migrations end in one schema at version 1", async () => {
+  it("AC1: concurrent migrations end in one schema at version 2", async () => {
     const database = freshDatabase();
 
     const reports = await Promise.all(
       [1, 2, 3].map(() => migrateMongodb({ url: REPLICA_SET_URL, database })),
     );
 
-    expect(reports.every((report) => report.version === 1)).toBe(true);
-    expect(await versionDocumentOf(database)).toMatchObject({ version: 1 });
+    expect(reports.every((report) => report.version === 2)).toBe(true);
+    expect(await versionDocumentOf(database)).toMatchObject({ version: 2 });
     await expect(startOn(database)).resolves.toBeUndefined();
   });
 
@@ -102,7 +105,7 @@ describe("agbossjs/agboss#891 AC1: the schema's version", () => {
     await expect(refused).rejects.toMatchObject({
       code: "mongodb.schema-missing",
       applied: undefined,
-      expected: 1,
+      expected: 2,
       collections: [],
     });
     await expect(refused).rejects.toThrow(
@@ -124,7 +127,7 @@ describe("agbossjs/agboss#891 AC1: the schema's version", () => {
     await expect(startOn(database, SchemaSetup.Check)).rejects.toMatchObject({
       code: "mongodb.schema-missing",
       applied: 0,
-      expected: 1,
+      expected: 2,
     });
   });
 
@@ -135,7 +138,7 @@ describe("agbossjs/agboss#891 AC1: the schema's version", () => {
 
     await expect(startOn(database)).rejects.toMatchObject({
       code: "mongodb.schema-missing",
-      applied: 1,
+      applied: 2,
       collections: [Collections.OutboundCalls],
     });
   });
@@ -151,7 +154,7 @@ describe("agbossjs/agboss#891 AC1: the schema's version", () => {
     await expect(startOn(database, SchemaSetup.MigrateOnStart)).rejects.toMatchObject({
       code: "mongodb.schema-too-new",
       applied: 7,
-      expected: 1,
+      expected: 2,
     });
     await expect(migrateMongodb({ url: REPLICA_SET_URL, database })).rejects.toThrow(
       MongoSchemaTooNewError,
@@ -164,7 +167,7 @@ describe("agbossjs/agboss#891 AC1: the schema's version", () => {
 
     await startOn(database, SchemaSetup.MigrateOnStart);
 
-    expect(await versionDocumentOf(database)).toMatchObject({ version: 1 });
+    expect(await versionDocumentOf(database)).toMatchObject({ version: 2 });
     await expect(startOn(database, SchemaSetup.Check)).resolves.toBeUndefined();
   });
 
@@ -193,5 +196,31 @@ describe("agbossjs/agboss#891 AC4: a start refused, then retried on the same con
     } finally {
       await connection.onDestroy();
     }
+  });
+});
+
+describe("agbossjs/agboss#1520: the 0.1.3 migration", () => {
+  it("a 0.1.2 database (version 1, no `by_pause_id`) applies version 2 only: the index is made, a Check start then passes", async () => {
+    const database = freshDatabase();
+    await migrateMongodb({ url: REPLICA_SET_URL, database });
+    await onDatabase(database, async (db) => {
+      await db.collection(Collections.Pauses).dropIndex("by_pause_id");
+      await versionsIn(db).updateOne({ _id: "agboss" }, { $set: { version: 1 } });
+    });
+    await expect(startOn(database)).rejects.toThrow(MongoSchemaMissingError);
+
+    const report = await migrateMongodb({ url: REPLICA_SET_URL, database });
+
+    expect(report).toEqual({
+      database,
+      applied: [{ version: 2, name: "pauses_by_pause_id" }],
+      version: 2,
+    });
+    const indexes = await onDatabase(database, (db) => db.collection(Collections.Pauses).indexes());
+    expect(indexes.find((index) => index.name === "by_pause_id")?.key).toEqual({
+      pauseId: 1,
+      seq: 1,
+    });
+    await expect(startOn(database)).resolves.toBeUndefined();
   });
 });

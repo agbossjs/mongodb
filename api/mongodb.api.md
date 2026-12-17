@@ -25,16 +25,17 @@ import type { ActorOpenPause } from '@agboss/core';
 import { ActorRewriteRecord } from '@agboss/core';
 import { AGBossError } from '@agboss/core';
 import { ApplicationContext } from '@agboss/core';
-import { BaseCheckpointSaver } from '@langchain/langgraph-checkpoint';
+import { BaseCheckpointSaver } from '@agboss/core/stores';
 import { BudgetAccount } from '@agboss/core';
 import { BudgetLimit } from '@agboss/core';
 import { BudgetUsage } from '@agboss/core';
 import { BuildStore } from '@agboss/core';
-import { ChannelVersions } from '@langchain/langgraph-checkpoint';
-import { Checkpoint } from '@langchain/langgraph-checkpoint';
-import { CheckpointListOptions } from '@langchain/langgraph-checkpoint';
-import { CheckpointMetadata } from '@langchain/langgraph-checkpoint';
-import { CheckpointTuple } from '@langchain/langgraph-checkpoint';
+import { CancelRequestArgs } from '@agboss/core/stores';
+import { ChannelVersions } from '@agboss/core/stores';
+import { Checkpoint } from '@agboss/core/stores';
+import { CheckpointListOptions } from '@agboss/core/stores';
+import { CheckpointMetadata } from '@agboss/core/stores';
+import { CheckpointTuple } from '@agboss/core/stores';
 import { ChildClaimEligibility } from '@agboss/core';
 import { ChildExecutionEnd } from '@agboss/core';
 import { ChildExecutionQueueCounts } from '@agboss/core';
@@ -74,6 +75,7 @@ import { ExecutionLeaseRepository } from '@agboss/core';
 import { ExecutionRecordRepository } from '@agboss/core';
 import { ExecutionRecordStatus } from '@agboss/core';
 import { ExecutionRecordStatusQuery } from '@agboss/core/stores';
+import { ExecutionSteerEntry } from '@agboss/core';
 import { ExecutionTree } from '@agboss/core';
 import { ExecutionTree as ExecutionTree_2 } from '@agboss/core/stores';
 import { ExecutionTreeRepository } from '@agboss/core';
@@ -89,6 +91,7 @@ import { HoldShift } from '@agboss/core/stores';
 import { IdempotencyRunOutcome } from '@agboss/core';
 import { IdGenerator } from '@agboss/core';
 import { InterruptMode } from '@agboss/core';
+import { LatestByStepCheckpointSaver } from '@agboss/core/stores';
 import { LedgerEntry } from '@agboss/core';
 import { Logger } from '@agboss/core';
 import { MeshRequestKey } from '@agboss/core';
@@ -116,6 +119,7 @@ import { OutboundCallRepository } from '@agboss/core/stores';
 import { OutboundCallState } from '@agboss/core/stores';
 import { OutboundCallStatusQuery } from '@agboss/core/stores';
 import { Page } from '@agboss/core/stores';
+import type { PauseActor } from '@agboss/core';
 import { PauseAnswer } from '@agboss/core/stores';
 import { PauseAnswerRecord } from '@agboss/core';
 import { PauseCancellation } from '@agboss/core';
@@ -139,19 +143,23 @@ import { PauseStatus } from '@agboss/core';
 import { PauseTimeoutChange } from '@agboss/core/stores';
 import { PauseTransition } from '@agboss/core/stores';
 import { PauseUntakenResolution } from '@agboss/core/stores';
-import { PendingWrite } from '@langchain/langgraph-checkpoint';
+import type { PendingSteer } from '@agboss/core';
+import { PendingWrite } from '@agboss/core/stores';
 import { PlannedNotice } from '@agboss/core/stores';
 import { PollSchedule } from '@agboss/core/stores';
 import { QueuedChildExecution } from '@agboss/core';
 import { RateLimitLease } from '@agboss/core';
 import { RateLimitRepository } from '@agboss/core';
 import { ResolvedSettings } from '@agboss/core/stores';
-import type { RunnableConfig } from '@langchain/core/runnables';
+import { RunnableConfig } from '@agboss/core/stores';
 import { SchemaSetup } from '@agboss/core/stores';
 import { ScopedTreePage } from '@agboss/core';
 import type { SecretRef } from '@agboss/core';
 import { SetAsideMailbox } from '@agboss/core/stores';
 import { StatusContext } from '@agboss/core/stores';
+import type { SteerClaim } from '@agboss/core';
+import type { SteerRecorded } from '@agboss/core';
+import type { SteerRecording } from '@agboss/core';
 import { StopMark } from '@agboss/core';
 import { StorageMigration } from '@agboss/core/stores';
 import { StorageMigrationOptions } from '@agboss/core/stores';
@@ -326,7 +334,7 @@ export interface MongoAppliedMigrationReport {
 }
 
 // @public
-export class MongoCheckpointSaver extends BaseCheckpointSaver {
+export class MongoCheckpointSaver extends BaseCheckpointSaver implements LatestByStepCheckpointSaver {
     constructor(connection: MongoConnection);
     static readonly dataMap: DataMap;
     deleteThread(rootExecutionId: string): Promise<void>;
@@ -506,7 +514,7 @@ export interface MongoDurabilityErrorOptions {
 }
 
 // @public
-export abstract class MongoErasureLeases extends MongoHoldLeases {
+export abstract class MongoErasureLeases extends MongoSteerLeases {
     // (undocumented)
     actorRewriteOf(tenantId: string, lookupHashes: readonly string[]): Promise<ActorRewriteRecord | undefined>;
     // (undocumented)
@@ -579,6 +587,7 @@ export class MongoExecutionHistoryRepository extends ExecutionHistoryRepository 
     ping(): Promise<void>;
     // (undocumented)
     query(search: ExecutionHistorySearch): Promise<Page<ExecutionHistoryRecord>>;
+    recordSteer(tenantId: string, executionId: string, entry: ExecutionSteerEntry): Promise<boolean>;
     // (undocumented)
     save(record: ExecutionHistoryRecord): Promise<void>;
 }
@@ -727,7 +736,7 @@ export abstract class MongoLeaseMarks extends ExecutionLeaseRepository implement
     mirroredLeaseOf(tree: ExecutionTree_2): Promise<MirroredLease | undefined>;
     // (undocumented)
     pauseOf(tree: ExecutionTree_2): Promise<PauseMarks>;
-    requestCancel(tree: ExecutionTree_2, transition?: NewStatusTransition): Promise<void>;
+    requestCancel(...input: CancelRequestArgs): Promise<boolean>;
     // (undocumented)
     requestPause(tree: ExecutionTree_2, request: PauseRequest, transition?: NewStatusTransition): Promise<void>;
     // (undocumented)
@@ -897,7 +906,7 @@ export abstract class MongoPausePolls extends MongoPauseTransitions {
     claimPoll(tenantId: string, pauseId: string, now: Date, claimUntil: Date, claimToken: string): Promise<PauseRecord | undefined>;
     releasePoll(tenantId: string, pauseId: string, claimToken: string): Promise<boolean>;
     reschedulePoll(tenantId: string, pauseId: string, claimToken: string, schedule: PollSchedule): Promise<boolean>;
-    resolveOnPollByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, claimToken: string): Promise<PauseRecord | undefined>;
+    resolveOnPollByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, claimToken: string, actor?: PauseActor): Promise<PauseRecord | undefined>;
     shiftForHoldByTenantIdAndPauseId(tenantId: string, pauseId: string, shift: HoldShift): Promise<PauseRecord | undefined>;
 }
 
@@ -1035,6 +1044,18 @@ export interface MongoSettingsErrorOptions {
     readonly cause?: unknown;
     // (undocumented)
     readonly message: string;
+}
+
+// @public
+export abstract class MongoSteerLeases extends MongoHoldLeases {
+    // (undocumented)
+    claimSteer(tree: ExecutionTree_2, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
+    // (undocumented)
+    clearSteer(tree: ExecutionTree_2, steerId: string): Promise<PendingSteer | undefined>;
+    // (undocumented)
+    pendingSteerOf(tree: ExecutionTree_2): Promise<PendingSteer | undefined>;
+    // (undocumented)
+    recordSteer(tree: ExecutionTree_2, recording: SteerRecording): Promise<SteerRecorded>;
 }
 
 // @public
@@ -1340,6 +1361,10 @@ export { SchemaSetup }
 // src/stores/mongo-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "clearWindow".
 // src/stores/mongo-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "pauseUntil".
 // src/stores/mongo-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "pausedUntil".
+// src/stores/mongo-steer-leases.repository.ts - (ae-undocumented) Missing documentation for "recordSteer".
+// src/stores/mongo-steer-leases.repository.ts - (ae-undocumented) Missing documentation for "pendingSteerOf".
+// src/stores/mongo-steer-leases.repository.ts - (ae-undocumented) Missing documentation for "claimSteer".
+// src/stores/mongo-steer-leases.repository.ts - (ae-undocumented) Missing documentation for "clearSteer".
 // src/stores/paused/pause-base.ts - (ae-undocumented) Missing documentation for "connection".
 // src/stores/paused/pause-base.ts - (ae-undocumented) Missing documentation for "clock".
 // src/stores/paused/pause-base.ts - (ae-undocumented) Missing documentation for "pauses".

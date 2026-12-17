@@ -20,7 +20,8 @@ blindly. Budgets, rate limits, history and mesh deduplication are shared by ever
 npm install @agboss/mongodb
 ```
 
-Peer dependencies: `@agboss/core` `^0.1.1`, `@langchain/core`, `@langchain/langgraph-checkpoint`.
+Peer dependency: `@agboss/core` `^0.1.3` (the checkpoint saver builds on the saver contract `@agboss/core/stores`
+re-exports, agbossjs/agboss#1553: no `@langchain/*` package of its own).
 Dependencies: the official `mongodb` driver (7.x), `zod`.
 
 ## 1. Declare the database
@@ -172,8 +173,8 @@ then checks the schema. A failed start closes the client; the next `onInit` trie
 ## 3. The schema: versioned, migrated explicitly
 
 The stores' collections (with the **simple collation**), their indexes and the ledger's pruning mark
-are the schema, version 1 (the 0.1.1 baseline, agbossjs/agboss#1321c: 0.1.0's versions 1-4 squashed;
-no 0.1.0 database is migrated), recorded in `agboss_schema` (`{ _id: "agboss", version }`,
+are the schema, version 2 (version 1 is the 0.1.2 baseline; version 2, 0.1.3's, adds the index `by_pause_id` of
+`agboss_pauses`, agbossjs/agboss#1520), recorded in `agboss_schema` (`{ _id: "agboss", version }`,
 agbossjs/agboss#891). It is migrated explicitly, like `@agboss/postgres`'s.
 
 **An upgrade that changes the schema is: stop every instance of the old version, run `migrate`, start
@@ -187,7 +188,8 @@ the old version to zero, run the Job, then deploy the new version.
 
 ```sh
 npx agboss-mongodb migrate [--database <name>] [--allow-live-leases]   # with MONGODB_URL set in the environment (a Secret in the Job); the database: --database, else MONGODB_DATABASE, else the URL's, else agboss
-# applied 0001_baseline_0_1_2 (agboss) — a second run: nothing to apply: agboss is at version 1
+# applied 0001_baseline_0_1_2 (agboss)
+# applied 0002_pauses_by_pause_id (agboss) — a second run: nothing to apply: agboss is at version 2
 ```
 
 or `migrateMongodb({ url, database?, allowLiveLeases?, signal? })` from a script. `--url <url>` works

@@ -33,11 +33,8 @@ import {
   writtenFieldsOf,
 } from "../../src/stores/paused/pause-documents.js";
 import { findOrCreatePause, insertPause } from "../../src/stores/paused/pause-inserts.js";
-import {
-  assertPauseFilter,
-  dueBy,
-  reassignedUnsentBefore,
-} from "../../src/stores/paused/pause-scans.js";
+import { dueBy, reassignedUnsentBefore } from "../../src/stores/paused/pause-scans.js";
+import { assertPauseFilter } from "../../src/stores/paused/pause-listing.js";
 import { NINE, pauseOf } from "../support/pauses.js";
 import { pausedRunOf } from "../support/paused-run.js";
 
@@ -552,12 +549,16 @@ function storeOn(
   appended: unknown[];
 } {
   const document = documentOf(pause);
+  // the document as the writes leave it: a transition reads its pause back as kept (#1520)
+  let current: Record<string, unknown> = structuredClone(document);
   const writes: { filter: unknown; update: unknown }[] = [];
   const appended: unknown[] = [];
   const pauses = {
-    findOne: () => Promise.resolve(options.isMissing === true ? null : structuredClone(document)),
-    updateOne: (filter: unknown, update: unknown) => {
+    findOne: () => Promise.resolve(options.isMissing === true ? null : structuredClone(current)),
+    updateOne: (filter: unknown, update: { $set?: object; $unset?: object }) => {
       writes.push({ filter, update });
+      current = { ...current, ...update.$set };
+      for (const key of Object.keys(update.$unset ?? {})) Reflect.deleteProperty(current, key);
       return Promise.resolve({ matchedCount: options.matched ?? 1 });
     },
     find: () => ({ project: () => ({ toArray: () => Promise.resolve([document]) }) }),

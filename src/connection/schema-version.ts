@@ -38,7 +38,11 @@ export const BASELINE = "baseline_0_1_2";
  * that changes the schema adds the next version, numbered when the train is cut; none is reserved
  * ahead.
  */
-export const MIGRATIONS: readonly MongoMigration[] = [{ version: 1, name: BASELINE }];
+export const MIGRATIONS: readonly MongoMigration[] = [
+  { version: 1, name: BASELINE },
+  // 0.1.3 (agbossjs/agboss#1520): the index `by_pause_id` of `agboss_pauses`, a listing's pause id
+  { version: 2, name: "pauses_by_pause_id" },
+];
 
 /** The baseline a database made before the version document named its baseline holds: 0.1.1's. */
 const LEGACY_BASELINE = "baseline_0_1_1";
@@ -54,7 +58,6 @@ export const SCHEMA_VERSION = MIGRATIONS.reduce(
  * not behind: no old instance runs on it, so there is none to stop.
  */
 function isBehind(from: number | undefined): boolean {
-  // Stryker disable next-line LogicalOperator: equivalent while the schema has one migration: `from && SCHEMA_VERSION` differs from `from ?? SCHEMA_VERSION` only for a version between 0 and the newest, and there is none
   return (from ?? SCHEMA_VERSION) < SCHEMA_VERSION;
 }
 

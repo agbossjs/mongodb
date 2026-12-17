@@ -1,4 +1,4 @@
-import type { ExecutionHistoryRecord } from "@agboss/core";
+import type { ExecutionHistoryRecord, ExecutionSteerEntry } from "@agboss/core";
 import {
   ActorShape,
   actorIdsOf,
@@ -9,6 +9,7 @@ import {
 import { z } from "zod";
 import { guardedActors, type ActorScope } from "../actors/actor-guard.js";
 import { parsedOrUnreadable, readDocument } from "../unreadable.js";
+import { steerActorIdsOf, steersOfDocument, storedSteerOf } from "./history-steers.js";
 
 /**
  * One kept root execution (agbossjs/agboss#483, #1030, #865): its record as JSON text beside the fields
@@ -41,17 +42,25 @@ export interface HistoryDocument {
   /** Counts the rewrites of `record`: a compaction writes only a record it read at this revision. */
   rev: number;
   record: string;
-  /** The ids of the actors the record names (`actorIdsOf`), a multikey index: what an anonymisation reads. */
+  /** The ids of the actors the record and its directives name (`actorIdsOf`), a multikey index: what an anonymisation reads. */
   actorIds?: string[];
+  /** Its operators' directives (agbossjs/agboss#1529, `history-steers.ts`): kept by a save and a compaction; absent while none. */
+  steers?: ExecutionSteerEntry[];
 }
 
 /** A time of the record (ISO 8601, the framework's `Clock`) as a date. */
 const momentOf = (iso: string | undefined): Date | null =>
   iso === undefined ? null : new Date(iso);
 
-/** The record's text: what the document keeps in `record`, without the two arrays kept beside it. */
+/** The record's text: what the document keeps in `record`, without the arrays kept beside it (its directives too). */
 export const recordTextOf = (record: ExecutionHistoryRecord): string =>
-  JSON.stringify({ ...record, feedback: [], anomalies: [] });
+  JSON.stringify({ ...record, feedback: [], anomalies: [], steers: undefined });
+
+/** The directives a save writes: the document's own when it has them, else the record's (a new document's), else none. */
+const steersOf = (record: ExecutionHistoryRecord): unknown =>
+  record.steers === undefined
+    ? "$steers"
+    : { $ifNull: ["$steers", { $literal: record.steers.map(storedSteerOf) }] };
 
 /**
  * The fields a save sets, as expressions of an aggregation-pipeline update (a string value is
@@ -86,11 +95,22 @@ export const savePipelineOf = (
         payloadCompacted: record.payloadCompacted === true,
         rev: { $add: [{ $ifNull: ["$rev", 0] }, 1] },
         record: literal(recordTextOf(record)),
-        // the actors the record's kept pauses name (#1471): what an anonymisation finds the document by
-        actorIds: literal([...actorIds]),
+        steers: steersOf(record),
       },
     },
-    { $set: { feedbackCount: { $size: "$feedback" }, anomalyCount: { $size: "$anomalies" } } },
+    {
+      $set: {
+        feedbackCount: { $size: "$feedback" },
+        anomalyCount: { $size: "$anomalies" },
+        // the actors the record's kept pauses and the document's directives name (#1471, #1529): what an anonymisation finds it by
+        actorIds: {
+          $concatArrays: [
+            literal([...actorIds]),
+            { $setDifference: [steerActorIdsOf("$steers"), literal([...actorIds])] },
+          ],
+        },
+      },
+    },
   ];
 };
 
@@ -107,11 +127,12 @@ const Stored = z.object({
   startedAt: z.date().nullable().optional(),
   feedback: z.array(z.string()).optional(),
   anomalies: z.array(z.string()).optional(),
+  steers: z.unknown().optional(),
 });
 
 /** The record of a document. */
 export const historyRecordOf = (row: unknown): ExecutionHistoryRecord => {
-  const { record, executionId, startedAt, feedback, anomalies } = readDocument(
+  const { record, executionId, startedAt, feedback, anomalies, ...rest } = readDocument(
     "execution history record",
     row,
     Stored,
@@ -119,6 +140,7 @@ export const historyRecordOf = (row: unknown): ExecutionHistoryRecord => {
   );
   const ids = { executionId };
   const parsed = parsedOrUnreadable("execution history record", record, ids);
+  const steers = steersOfDocument({ executionId, steers: rest.steers });
   const marks = (what: string, texts: readonly string[] | undefined): unknown[] =>
     (texts ?? []).map((text) => parsedOrUnreadable(what, text, ids));
   const read = executionHistoryRecordOfJson(
@@ -127,6 +149,7 @@ export const historyRecordOf = (row: unknown): ExecutionHistoryRecord => {
           ...parsed,
           feedback: marks("execution history feedback", feedback),
           anomalies: marks("execution history anomaly", anomalies),
+          ...(steers === undefined ? {} : { steers }),
         }
       : parsed,
   );

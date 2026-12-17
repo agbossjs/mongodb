@@ -10,7 +10,7 @@ import { type EffectKey, StoreError } from "@agboss/core/stores";
 import { StoreOutcomeSource } from "@agboss/core/stores";
 import { minutes } from "@agboss/core/units";
 import { MongoClient, type Document } from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   MongoExecutionLeaseRepository,
   MongoFencedEffectRepository,
@@ -24,6 +24,11 @@ import { holdFailPoints } from "../support/failpoint-lock.js";
 const APP = "agboss-retries-test";
 const database = testDatabase();
 holdFailPoints();
+// made by the first test's hook (`beforeEach`), not a `beforeAll`: a connection that refuses its start fails the
+// tests, and the cleanup below closes only what was made — a cleanup that threw would skip the release of the
+// fail-point lock, which then held the next run of the file (agbossjs/mongodb#118, mongodb#103)
+let started: MongoConnection | undefined;
+let adminClient: MongoClient | undefined;
 let connection: MongoConnection;
 let admin: MongoClient;
 
@@ -31,10 +36,12 @@ let admin: MongoClient;
 const serverClock = (): StoreClock =>
   new StoreClock(StoreTimeSource.Database, { now: () => new Date() });
 
-beforeAll(async () => {
+beforeEach(async () => {
+  adminClient ??= new MongoClient(database.url());
+  admin = adminClient;
   // the fail points name this client by its appName: the other files' clients never fail
-  connection = await openConnection(`${database.url()}&appName=${APP}`);
-  admin = new MongoClient(database.url());
+  started ??= await openConnection(`${database.url()}&appName=${APP}`);
+  connection = started;
 });
 
 afterEach(async () => {
@@ -56,8 +63,8 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  await connection.onDestroy();
-  await admin.close();
+  await started?.onDestroy();
+  await adminClient?.close();
 });
 
 /** Makes the next `times` of `commands` of this test's client fail as `data` says. */

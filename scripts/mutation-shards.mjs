@@ -24,17 +24,18 @@ export const SHARDS = {
       "src/stores/mongo-lease-marks.repository.ts",
       "src/stores/lease-documents.ts",
       "src/stores/lease-marks.ts",
+      "src/stores/{lease-mark-reads,erased-marks}.ts",
       "src/stores/tree-fence.ts",
       "src/stores/hold-fields.ts",
       "src/stores/framework-hold.ts",
       "src/stores/mongo-hold-leases.repository.ts",
       "src/stores/mongo-erasure-leases.repository.ts",
-      "src/stores/status-log.ts",
+      "src/stores/{mongo-steer-leases.repository,steer,steer-status,status-log,status-rules}.ts",
       "src/stores/store-time.ts",
     ],
     tests: [
       CONFORMANCE,
-      "tests/stores/{lease-*,cluster-mirror,status-log,framework-hold*,tree-fence-faults}.test.ts",
+      "tests/stores/{lease-*,cluster-mirror,status-log,framework-hold*,tree-fence-faults,steer*}.test.ts",
     ],
     contracts: ["executionLease"],
   },
@@ -46,7 +47,7 @@ export const SHARDS = {
       "src/stores/cancel-fence.ts",
       "src/stores/outbound-calls/lease-state.ts",
     ],
-    tests: [CONFORMANCE, "tests/stores/{fence-*,cancel-fence}.test.ts"],
+    tests: [CONFORMANCE, "tests/stores/{fence-*,cancel-fence,bound-cancel*}.test.ts"],
     contracts: FENCING,
   },
   // the fenced effect and the outbound call: one effect per key, the business key's fingerprint,
@@ -171,11 +172,7 @@ export const SHARDS = {
   // payload compaction that never strips a document with either (a compare-and-set on its revision), and
   // the keyset of the filtered query
   "execution-history": {
-    mutate: [
-      "src/stores/mongo-execution-history.repository.ts",
-      "src/stores/history/history-documents.ts",
-      "src/stores/history/history-search.ts",
-    ],
+    mutate: ["src/stores/mongo-execution-history.repository.ts", "src/stores/history/*.ts"],
     tests: [CONFORMANCE, "tests/stores/execution-history*.test.ts"],
     contracts: ["executionHistory"],
   },

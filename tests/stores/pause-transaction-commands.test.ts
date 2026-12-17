@@ -81,10 +81,12 @@ describe("agbossjs/agboss#1213: a pause transaction's operations are in it", () 
 
     await store.resolveByTenantIdAndPauseId("default", "p", ANSWER, LATER, AUDIT);
 
+    // the pause read back as kept (#1520), in the transaction too
     expect(ofPauses(log).map(nameOf)).toEqual([
       `find ${PAUSES}`,
       `update ${PAUSES}`,
       `update ${BOXES}`,
+      `find ${PAUSES}`,
     ]);
     expect(ofPauses(log).every((one) => one.inTransaction)).toBe(true);
   });
@@ -136,6 +138,7 @@ describe("agbossjs/agboss#1213: a pause transaction's operations are in it", () 
       `update ${PAUSES}`,
       `update ${BOXES}`,
       `insert ${PAUSES}`,
+      `find ${PAUSES}`,
     ]);
     expect(ofPauses(log).every((one) => one.inTransaction)).toBe(true);
     expect(ofPauses(log)[1]?.command).toMatchObject({

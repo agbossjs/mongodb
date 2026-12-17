@@ -54,6 +54,7 @@ export { MongoExecutionLeaseRepository } from "./stores/mongo-execution-lease.re
 export { MongoErasureLeases } from "./stores/mongo-erasure-leases.repository.js";
 export { MongoHoldLeases } from "./stores/mongo-hold-leases.repository.js";
 export { MongoLeaseMarks } from "./stores/mongo-lease-marks.repository.js";
+export { MongoSteerLeases } from "./stores/mongo-steer-leases.repository.js";
 export type { LeaseDocument } from "./stores/lease-documents.js";
 export { MongoFencedEffectRepository } from "./stores/mongo-fenced-effect.repository.js";
 export { MongoOutboundCallRepository } from "./stores/mongo-outbound-call.repository.js";

@@ -119,14 +119,29 @@ const transitions: ActorSpec = {
   },
 };
 
+/** The directives beside a history record (agbossjs/agboss#1529): their actors rewritten, and the ids they name. */
+function steersColumn(
+  document: Document,
+  map: ActorMap,
+): { set: Document; ids: readonly string[] } {
+  const steers: unknown = document.steers;
+  const next = rewrittenActors(ActorShape.History, { steers }, map);
+  const changed = JSON.stringify(next) !== JSON.stringify({ steers });
+  return {
+    set: changed ? { steers: (next as { steers: unknown }).steers } : {},
+    ids: actorIdsOf(ActorShape.History, next),
+  };
+}
+
 const history: ActorSpec = {
   collection: Collections.ExecutionHistory,
   rewrite: (document, map) => {
     const record = jsonColumn(document, "record", ActorShape.History, map);
+    const steers = steersColumn(document, map);
     // a compaction writes only a record it read at this revision: one rewritten here is never overwritten by an older read
     const rev = typeof document.rev === "number" ? document.rev : 0;
     const set = record.set.record === undefined ? record.set : { ...record.set, rev: rev + 1 };
-    return withIds(document, set, record.ids);
+    return withIds(document, { ...set, ...steers.set }, [...record.ids, ...steers.ids]);
   },
 };
 

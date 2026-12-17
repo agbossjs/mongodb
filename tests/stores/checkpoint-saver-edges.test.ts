@@ -4,7 +4,7 @@
  * calls and places, a thread deleted alone, the writes of a call in one transaction, ordered, and
  * none for no writes, the backfill of a step as one unordered bulk write, the names of the errors.
  */
-import { emptyCheckpoint } from "@langchain/langgraph-checkpoint";
+import { emptyCheckpoint } from "@agboss/core/stores";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Collections, MongoCheckpointSaver, MongoConnection } from "../../src/index.js";
 import { commandsOf, nameOf, plain } from "../support/command-log.js";

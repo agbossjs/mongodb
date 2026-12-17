@@ -12,10 +12,11 @@ import type { MongoTransaction } from "../../connection/transaction.js";
 import {
   pauseIdOf,
   pauseOfDocument,
-  returnedPause,
+  keptPause,
   writtenFieldsOf,
   type PauseDocument,
 } from "./pause-documents.js";
+import { guardedUpdate } from "./pause-actors.js";
 import { insertPause } from "./pause-inserts.js";
 import type { PauseGuards } from "./pause-guards.js";
 
@@ -66,16 +67,24 @@ export function reassignIn(
     const taken = new Set(siblings.map((one) => one.stepKey));
     const change = reassignChange(before, replacement, taken, at, recipients);
     if (change === undefined) return undefined;
+    // the assignees a reassignment in place sets are actors: guarded, and named in `actorIds` (#1471)
+    const update = await guardedUpdate(
+      db,
+      session,
+      tenantId,
+      found,
+      writtenFieldsOf(before, change.pause),
+    );
     const written = await parts.pauses.updateOne(
       { _id, ...(replacement.due === undefined ? parts.guards.open(at) : parts.guards.due(at)) },
-      writtenFieldsOf(before, change.pause),
+      update,
       { session },
     );
     if (written.matchedCount === 0) return undefined;
     await parts.appendNotices(transaction, change.pause, change.notices);
-    // in place: the changed pause itself; otherwise the replacement is inserted
-    if (change.inserted === undefined) return returnedPause(change.pause);
+    // in place: the changed pause itself, as kept; otherwise the replacement is inserted, and read back as kept
+    if (change.inserted === undefined) return keptPause(parts.pauses, _id, session);
     await insertPause(db, session, change.inserted);
-    return returnedPause(change.inserted);
+    return keptPause(parts.pauses, pauseIdOf(tenantId, change.inserted.pauseId), session);
   });
 }

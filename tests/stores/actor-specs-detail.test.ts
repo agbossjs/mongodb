@@ -264,6 +264,30 @@ describe("an execution's history", () => {
     expect(history.rewrite({ record: text(record), rev: "x" }, MAP).set.rev).toBe(1);
   });
 
+  it("rewrites its directives beside the record (#1529), with no revision: a compaction never writes them", () => {
+    const steers = [{ steerId: "s-1", status: "pending", actor: { id: "alice", orgId: "o" } }];
+    const done = history.rewrite({ record: text({}), steers, rev: 4, actorIds: ["alice"] }, MAP);
+
+    expect(done.set).toStrictEqual({
+      steers: [{ steerId: "s-1", status: "pending", actor: { id: "anon", orgId: "org-anon" } }],
+      actorIds: ["anon"],
+    });
+    expect(done.ids).toStrictEqual(["anon"]);
+  });
+
+  it("leaves directives that name nobody it rewrites as they are, and a document with none", () => {
+    const steers = [{ steerId: "s-1", status: "pending", actor: { id: "bob" } }];
+
+    expect(history.rewrite({ record: text({}), steers, actorIds: ["bob"] }, MAP)).toStrictEqual({
+      set: {},
+      ids: ["bob"],
+    });
+    expect(history.rewrite({ record: text({}), actorIds: [] }, MAP)).toStrictEqual({
+      set: {},
+      ids: [],
+    });
+  });
+
   it("leaves the revision alone when the record did not change", () => {
     const done = history.rewrite({ record: text(record), rev: 4, actorIds: ["alice"] }, KEEP);
 

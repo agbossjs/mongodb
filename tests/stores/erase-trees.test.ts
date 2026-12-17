@@ -215,7 +215,16 @@ describe("the mark of a tree's erasure", () => {
             threadId: { $ifNull: ["$threadId", "th"] },
           },
         },
-        { $unset: ["externalPauseReason"] },
+        {
+          $unset: [
+            "externalPauseReason",
+            "pendingSteer",
+            "holdReason",
+            "holdBuild",
+            "heldAt",
+            "liftAt",
+          ],
+        },
       ],
       { upsert: true, returnDocument: "before", session: SESSION },
     ]);

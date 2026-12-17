@@ -4,7 +4,11 @@
  * per feedback and per anomaly code; the keyset filter and sort of a search; the compaction's
  * compare-and-set; the running header's delete.
  */
-import { ExecutionHistoryStatus, type ExecutionHistoryRecord } from "@agboss/core";
+import {
+  ExecutionHistoryStatus,
+  ExecutionSteerStatus,
+  type ExecutionHistoryRecord,
+} from "@agboss/core";
 import { describe, expect, it } from "vitest";
 import { MongoExecutionHistoryRepository } from "../../src/index.js";
 import { searchCommandOf } from "../../src/stores/history/history-search.js";
@@ -103,9 +107,10 @@ describe("the history store's commands", () => {
     expect(set.startedMs).toEqual({ $ifNull: ["$startedMs", Date.parse(RECORD.startedAt)] });
     expect(set.startedAt).toEqual({ $ifNull: ["$startedAt", new Date(RECORD.startedAt)] });
     expect(set.rev).toEqual({ $add: [{ $ifNull: ["$rev", 0] }, 1] });
-    expect(pipeline[1]).toEqual({
-      $set: { feedbackCount: { $size: "$feedback" }, anomalyCount: { $size: "$anomalies" } },
-    });
+    expect(set.steers).toBe("$steers");
+    const counts = (pipeline[1] as { $set: Record<string, unknown> }).$set;
+    expect(counts.feedbackCount).toEqual({ $size: "$feedback" });
+    expect(counts.anomalyCount).toEqual({ $size: "$anomalies" });
   });
 
   it("save keeps a text beginning with a dollar a literal, never a field path", () => {
@@ -428,12 +433,42 @@ describe("the history store's commands, in detail", () => {
     });
   });
 
-  it("a save names the actors of the record's pauses in the document, none by default", () => {
-    const named = savePipelineOf(RECORD, ["a-1", "a-2"])[0] as { $set: Record<string, unknown> };
-    const none = savePipelineOf(RECORD)[0] as { $set: Record<string, unknown> };
+  it("a save names the actors of the record's pauses in the document, none by default, and its directives' beside them (#1529)", () => {
+    const named = savePipelineOf(RECORD, ["a-1", "a-2"])[1] as { $set: Record<string, unknown> };
+    const none = savePipelineOf(RECORD)[1] as { $set: Record<string, unknown> };
+    const steerIds = {
+      $map: {
+        input: {
+          $filter: {
+            input: { $ifNull: ["$steers", []] },
+            cond: { $eq: [{ $type: "$$this.actor.id" }, "string"] },
+          },
+        },
+        in: "$$this.actor.id",
+      },
+    };
 
-    expect(named.$set.actorIds).toStrictEqual({ $literal: ["a-1", "a-2"] });
-    expect(none.$set.actorIds).toStrictEqual({ $literal: [] });
+    expect(named.$set.actorIds).toStrictEqual({
+      $concatArrays: [
+        { $literal: ["a-1", "a-2"] },
+        { $setDifference: [steerIds, { $literal: ["a-1", "a-2"] }] },
+      ],
+    });
+    expect(none.$set.actorIds).toStrictEqual({
+      $concatArrays: [{ $literal: [] }, { $setDifference: [steerIds, { $literal: [] }] }],
+    });
+  });
+
+  it("a save's directives: the document's own, else the record's own as stored (#1529)", () => {
+    const steer = { steerId: "s-1", status: ExecutionSteerStatus.Pending, targetAgent: undefined };
+    const given = savePipelineOf({ ...RECORD, steers: [steer] })[0] as {
+      $set: Record<string, unknown>;
+    };
+
+    expect(given.$set.steers).toStrictEqual({
+      $ifNull: ["$steers", { $literal: [{ steerId: "s-1", status: "pending" }] }],
+    });
+    expect(recordTextOf({ ...RECORD, steers: [steer] })).toBe(recordTextOf(RECORD));
   });
 
   it("a save keeps the record's compaction mark as it is: set when compacted, false when not", () => {

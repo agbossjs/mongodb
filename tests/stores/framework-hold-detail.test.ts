@@ -116,7 +116,7 @@ describe("raising a hold", () => {
     const world = recordingDb({
       [leases]: [{ token: 7 }],
       [fences]: [null],
-      [`${Collections.TreeFences}.findOne`]: [HELD],
+      [`${Collections.TreeFences}.findOne`]: [null, HELD],
     });
 
     const hold = await raisedHold(scopeOf(world), TREE, { request, clock: CLOCK });
@@ -126,7 +126,7 @@ describe("raising a hold", () => {
       $cond: [free, raised, { $ifNull: [`$${field}`, null] }],
     });
     expect(world.of(Collections.TreeFences, "findOneAndUpdate")[0]?.args).toStrictEqual([
-      { _id: ID },
+      { _id: ID, erasedAt: null },
       [
         ...seedStages(TREE),
         {
@@ -148,7 +148,13 @@ describe("raising a hold", () => {
       ],
       { upsert: true, returnDocument: "before", session: SESSION },
     ]);
-    expect(world.of(Collections.TreeFences, "findOne")[0]?.args).toStrictEqual([
+    // an erased tree is refused first (#1604), in the raise's session, before the lease is touched
+    expect(world.calls[0]).toStrictEqual({
+      collection: Collections.TreeFences,
+      method: "findOne",
+      args: [{ _id: ID, erasedAt: { $ne: null } }, { session: SESSION }],
+    });
+    expect(world.of(Collections.TreeFences, "findOne")[1]?.args).toStrictEqual([
       { _id: ID },
       { session: SESSION },
     ]);
@@ -164,7 +170,7 @@ describe("raising a hold", () => {
   it("names no build as a null one in the pipeline", async () => {
     const world = recordingDb({
       [leases]: [{ token: 1 }],
-      [`${Collections.TreeFences}.findOne`]: [HELD],
+      [`${Collections.TreeFences}.findOne`]: [null, HELD],
     });
 
     await raisedHold(scopeOf(world), TREE, { request: { reason: request.reason }, clock: CLOCK });
@@ -181,7 +187,7 @@ describe("raising a hold", () => {
     const fresh = recordingDb({
       [leases]: [{ token: 1 }],
       [fences]: [null],
-      [`${Collections.TreeFences}.findOne`]: [HELD],
+      [`${Collections.TreeFences}.findOne`]: [null, HELD],
     });
     await raisedHold(scopeOf(fresh), TREE, { request, clock: CLOCK, transition: TRANSITION });
     expect(statusWritten).toHaveBeenCalledTimes(1);
@@ -191,7 +197,7 @@ describe("raising a hold", () => {
     const held = recordingDb({
       [leases]: [{ token: 1 }],
       [fences]: [HELD],
-      [`${Collections.TreeFences}.findOne`]: [HELD],
+      [`${Collections.TreeFences}.findOne`]: [null, HELD],
     });
     await raisedHold(scopeOf(held), TREE, { request, clock: CLOCK, transition: TRANSITION });
     expect(statusWritten).not.toHaveBeenCalled();
@@ -200,7 +206,7 @@ describe("raising a hold", () => {
   it("fails when the hold just raised is not on the document", async () => {
     const world = recordingDb({
       [leases]: [{ token: 1 }],
-      [`${Collections.TreeFences}.findOne`]: [{}],
+      [`${Collections.TreeFences}.findOne`]: [null, {}],
     });
 
     await expect(raisedHold(scopeOf(world), TREE, { request, clock: CLOCK })).rejects.toThrow(
@@ -222,7 +228,7 @@ describe("latching the lift and clearing the hold", () => {
     expect((await latchedLift(scopeOf(world), TREE, 55))?.liftAt).toBe(55);
     expect(await latchedLift(scopeOf(world), TREE, 55)).toBeUndefined();
     expect(world.of(Collections.TreeFences, "findOneAndUpdate")[0]?.args).toStrictEqual([
-      { _id: ID, holdReason: { $type: "string" } },
+      { _id: ID, holdReason: { $type: "string" }, erasedAt: null },
       [{ $set: { liftAt: { $ifNull: ["$liftAt", 55] } } }],
       { returnDocument: "after" },
     ]);
@@ -238,7 +244,7 @@ describe("latching the lift and clearing the hold", () => {
     await clearedHold(scopeOf(world), TREE, clear);
 
     expect(world.of(Collections.TreeFences, "updateOne")[0]?.args).toStrictEqual([
-      { _id: ID, holdReason: { $type: "string" } },
+      { _id: ID, holdReason: { $type: "string" }, erasedAt: null },
       { $set: { holdReason: null, holdBuild: null, heldAt: null, liftAt: null } },
       { session: SESSION },
     ]);

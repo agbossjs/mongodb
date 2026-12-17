@@ -194,6 +194,7 @@ describe("the hold's writes", () => {
     const world = recordingDb({
       [`${Collections.ExecutionLeases}.findOneAndUpdate`]: [{ token: 3 }],
       [`${Collections.TreeFences}.findOne`]: [
+        null,
         { holdReason: HoldReason.CheckpointUnreadable, heldAt: 1, holdEpoch: 1 },
       ],
     });

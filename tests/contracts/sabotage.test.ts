@@ -172,6 +172,24 @@ describe("agbossjs/agboss#527: the contract suites bite on MongoDB", () => {
     );
   });
 
+  it("agbossjs/agboss#1552, #1529: the lease contract bites on a bound cancel that drops its bound and a steer that checks nothing", () => {
+    const failed = (name: string): string[] =>
+      failedIn(`lease contract (${name})`).map((one) => nameOf(one));
+
+    expect(failed("a bound cancel that drops its bound")).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/#1552: requestCancel bound to an epoch the tree no longer holds/u),
+      ]),
+    );
+    expect(failed("a steer that checks nothing")).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(
+          /#1529: a tree being cancelled or stopped, or held by the framework/u,
+        ),
+      ]),
+    );
+  });
+
   it("agbossjs/agboss#946: the pause contract bites on a retention that ignores the chain", () => {
     const failed = (name: string): string[] =>
       failedIn(`paused execution contract (${name})`).map((one) => nameOf(one));

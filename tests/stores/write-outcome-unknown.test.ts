@@ -13,7 +13,7 @@ import { A2ATaskState, isStoreOutcomeUnknown, StoreError } from "@agboss/core/st
 import { StoreOutcomeSource } from "@agboss/core/stores";
 import { VirtualClock } from "@agboss/core/testing";
 import { seconds, usd } from "@agboss/core/units";
-import { emptyCheckpoint } from "@langchain/langgraph-checkpoint";
+import { emptyCheckpoint } from "@agboss/core/stores";
 import {
   MongoBulkWriteError,
   type WriteConcernError,

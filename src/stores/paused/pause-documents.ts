@@ -1,6 +1,6 @@
 import { PauseStatus, type PauseRecord } from "@agboss/core";
 import { assertPauseInstants, sameInstant, StoreError } from "@agboss/core/stores";
-import type { UpdateFilter } from "mongodb";
+import type { ClientSession, Collection, UpdateFilter } from "mongodb";
 import { z } from "zod";
 
 import { pauseRecordOf } from "../framework-json.js";
@@ -136,14 +136,16 @@ export function pauseOfDocument(found: unknown): PauseRecord {
 }
 
 /**
- * What a transition hands back: a copy (the caller's own `Date`s are never inside the stored state or
- * what it returns), as a read gives the record — a field the pause has none of is no key, not `undefined`.
+ * What a transition hands back: the pause as its write kept it, read again in the write's own transaction (agbossjs/agboss#1520)
+ * — an actor the write guard replaced is the pseudonym the document holds, never the raw id the plan named — and, as every
+ * read, a record of fresh values (the caller's own `Date`s are never inside it).
  */
-export function returnedPause(pause: PauseRecord): PauseRecord {
-  const copy = structuredClone(pause);
-  for (const key of Object.keys(copy) as (keyof PauseRecord)[])
-    if (copy[key] === undefined) Reflect.deleteProperty(copy, key);
-  return copy;
+export async function keptPause(
+  pauses: Collection<PauseDocument>,
+  _id: string,
+  session: ClientSession,
+): Promise<PauseRecord> {
+  return pauseOfDocument(await pauses.findOne({ _id }, { session }));
 }
 
 export const pauseIdOf = (tenantId: string, pauseId: string): string => idOf(tenantId, pauseId);
