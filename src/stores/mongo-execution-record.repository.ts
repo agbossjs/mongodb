@@ -50,7 +50,7 @@ const MINTED_THREAD_TRIES = 100;
  * roots a dead one left `running`, and `--thread` reads earlier turns. Every write is one command;
  * the status write that must not land late is a compare-and-set (`completeIfStatus`: an update
  * filtered on the expected status). Times are the `Clock`'s, a new thread's id the
- * `IdGenerator`'s (#313). Listed in `@Application({ providers })` with `mongodbUrl`; subclassed
+ * `IdGenerator`'s (#313). Provided by `MongoDriver` (`MONGODB_STORES`); subclassed
  * through public tokens only:
  * `deps: [MongoConnection, Clock, ApplicationContext, IdGenerator]`.
  */

@@ -141,8 +141,8 @@ describe("MongoConnection refuses a URL that weakens a guarantee — never overr
 describe("MongoConnection: a URL the driver cannot use", () => {
   it.each([
     ["postgres://db:5432/app", /Invalid scheme/],
-    ["mongodb://", /mongodbUrl is not a usable MongoDB connection string/],
-    [`${URL}&w=`, /mongodbUrl is not a usable MongoDB connection string/],
+    ["mongodb://", /the url is not a usable MongoDB connection string/],
+    [`${URL}&w=`, /the url is not a usable MongoDB connection string/],
   ])("%s → MongoSettingsError with the driver's reason", (url, message) => {
     const error = errorOf(() => new MongoConnection({ url }));
 

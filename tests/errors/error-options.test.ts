@@ -17,7 +17,7 @@ const FIXTURES: Readonly<Record<string, object>> = {
   MongoLedgerMarkMissingError: { malformed: true, recreatedAt: new Date(0) },
   MongoSchemaMissingError: { applied: 1, expected: 4, collections: ["agboss_threads"] },
   MongoSchemaTooNewError: { applied: 5, expected: 4 },
-  MongoSettingsError: { message: "mongodbUrl is empty" },
+  MongoSettingsError: { message: "the driver's url is empty" },
 };
 
 type ErrorClass = abstract new (options: never) => AGBossError;

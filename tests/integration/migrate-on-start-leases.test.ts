@@ -190,12 +190,13 @@ describe("#1260: a start that migrates and the live leases", () => {
     expect(await versionOf(database)).toBe(SCHEMA_VERSION - 1);
   });
 
-  it("the start's refusal names the setting next to the migrate command's flag", async () => {
+  it("the start's refusal names the migrate command's flag next to the setting, and no MongoDriver override", async () => {
     const database = await behindWithLease(HOUR);
 
     const error = await startOn(database, new QuickClock()).catch((reason: unknown) => reason);
 
-    expect(String(error)).toMatch(/allowLiveLeases.*--allow-live-leases/u);
+    expect(String(error)).toMatch(/--allow-live-leases.*allowLiveLeases: true/u);
+    expect(String(error)).toMatch(/MigrateOnStart has no override/u);
   });
 
   it("a connection built without a Clock (a script) cannot wait: refused at once, as migrate is", async () => {

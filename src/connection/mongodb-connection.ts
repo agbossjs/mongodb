@@ -47,7 +47,7 @@ function clientOf(url: string, options?: MongoClientOptions): MongoClient {
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     throw new MongoSettingsError({
-      message: `mongodbUrl is not a usable MongoDB connection string: ${reason}`,
+      message: `the url is not a usable MongoDB connection string: ${reason}`,
       cause: error,
     });
   }
@@ -93,7 +93,7 @@ export class MongoConnection implements OnInit, OnDestroy, OnAbandon {
   /** The instance's client: every store's operations, every transaction's session. */
   readonly client: MongoClient;
   /**
-   * The database the stores' collections are in (`mongodbDatabase`, else the URL's, else `agboss`):
+   * The database the stores' collections are in (the `database` setting, else the URL's, else `agboss`):
    * a write of its collections outside a transaction reads an error of unknown outcome as
    * `StoreError.OutcomeUnknown` (agbossjs/mongodb#76).
    */

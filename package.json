@@ -1,7 +1,7 @@
 {
   "name": "@agboss/mongodb",
-  "version": "0.1.2",
-  "description": "MongoDB stores for AGBoss HarnessDSL: its guarantees under failure hold across application instances on one replica set — the same store contracts as PostgreSQL, with w=majority and the server's time.",
+  "version": "0.1.3",
+  "description": "MongoDB stores for AGBoss AI agents in TypeScript: every store contract of the core — execution leases timed by the server's $$NOW, fenced effects, checkpoints, pauses, history — on one replica set with w=majority writes and transactions, shared by application instances that survive a failover.",
   "type": "module",
   "license": "Apache-2.0",
   "publishConfig": {

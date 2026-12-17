@@ -1,6 +1,6 @@
 /**
  * agbossjs/agboss#1027: after the watch's `close()` and `MongoConnection.onDestroy()` nothing the
- * watch opened keeps the process alive past `EXIT_BOUND` times `mongodbWatchLivenessSeconds` — not
+ * watch opened keeps the process alive past `EXIT_BOUND` times `watchLivenessSeconds` — not
  * the client dropped as silent, not a reconnect the network swallowed. Probed out of process: a
  * child opens the watch through a black-hole proxy, the parent cuts the network, tells it to close
  * and watches how long the process lives.

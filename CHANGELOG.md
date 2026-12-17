@@ -8,6 +8,52 @@ tested against the `@agboss/core@X.Y.Z` on npm. Before 1.0 a minor release may b
 exact public surface is `api/mongodb.api.md`. Issue numbers are agbossjs/agboss's, pull requests
 this repository's.
 
+## [0.1.3] — 2026-12-17
+
+### Changed
+
+- **The checkpoint saver builds on `@agboss/core/stores`** (agbossjs/agboss#1553): `MongoCheckpointSaver` extends the
+  core's re-exported `BaseCheckpointSaver` (one class with the runtime's) and the package names no `@langchain/*`
+  package: the peer dependencies `@langchain/core` and `@langchain/langgraph-checkpoint` are gone. The peer
+  `@agboss/core` is `^0.1.3`.
+- **The store kit's names come from `@agboss/core/stores`** (agbossjs/agboss#1599): the checkpoint saver reads LangGraph's
+  special write indexes from the core's `WRITES_IDX_MAP` and declares itself a `LatestByStepCheckpointSaver`, and a mark on
+  an erased tree throws the core's `erasedWriteOf` — the copies this package restated are gone. No behaviour change, no
+  migration.
+
+### Added
+
+- **The person a channel's poll verified, and a listing by pause id** (agbossjs/agboss#1520):
+  `resolveOnPollByTenantIdAndPauseId(…, claimToken, actor?)` keeps that actor as the answer's, guarded and indexed as
+  every pause actor is; `PauseFilter.pauseId` selects one pause id, across tenants or within one, on the new index
+  `by_pause_id` of `agboss_pauses` — schema version 2 (`pauses_by_pause_id`): run `agboss-mongodb migrate` before
+  starting 0.1.3 instances. **Fixed:** a pause transition and a reassignment now return the pause as written — an actor
+  the write guard replaced by its pseudonym was handed back raw to the caller — and a reassignment in place guards the
+  assignees it writes and names them in `actorIds`.
+- **An operator's pending directive on the tree's fence document, and the directives of an execution's history**
+  (agbossjs/agboss#1529, repin onto `@agboss/core` 0.1.3): `recordSteer` / `pendingSteerOf` / `claimSteer` /
+  `clearSteer` keep one directive per tree in `agboss_tree_fences.pendingSteer` — refused, nothing written, for an
+  erased, erasure-blocked, cancelled, stopped or held tree in one transaction with the steer's status-history
+  document (trigger `steer`); the steer's owner and thread are kept where the document has none; a claim and a clear
+  are one conditional command each; `markErased` and an erasure's data map clear it. `ExecutionHistoryRepository.recordSteer`
+  merges by `steerId` into the document's `steers` (beside the record's text, its actors in `actorIds`), kept by a save
+  and by a payload compaction. A record's `treeSummary` (agbossjs/agboss#1550) is kept verbatim.
+- **A cancel bound to a hold's epoch** (agbossjs/agboss#1552): `requestCancel(tree, transition, { expectedHoldEpoch })`
+  answers a `boolean`; bound, its one conditional command matches only a tree held at exactly that epoch with no lift
+  latched (`holdReason` set, `liftAt` null, `holdEpoch` equal) and upserts nothing — `false`, with no mark and no history
+  document, for a tree lifted, cleared, held again or never held.
+
+### Fixed
+
+- **An erased tree takes no mark, and `markErased` clears the framework's hold** (agbossjs/agboss#1604): `requestPause`,
+  `requestCancel`, `requestStop`, `unpause`, `raiseFrameworkHold`, `latchHoldLift`, `clearFrameworkHold` and `clearSteer`
+  of a tree whose fence document has `erasedAt` refuse with `ExecutionError.Erased` (naming the tree and the writer, never
+  a value) and write nothing — no mark, no free-text reason, no status-history document. A mark's single command carries
+  `erasedAt: null` in its filter, and an unmatched upsert or update is told apart by reading the document (erased: the
+  refusal; a concurrent first write: the mark runs once more); a mark with its history document reads the refusal first in
+  its transaction, which a `markErased` landing meanwhile conflicts with. `markErased` unsets `holdReason`, `holdBuild`,
+  `heldAt` and `liftAt` with the pause reason and the pending directive (`holdEpoch` and the fence stay), on every call.
+
 ## [0.1.2] — 2026-12-10
 
 ### Changed — breaking

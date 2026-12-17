@@ -102,7 +102,7 @@ export class MongoChildExecutionQueueRepository extends ChildExecutionQueueRepos
 
   /**
    * Wakes `onQueued` whenever any instance queues a child (agbossjs/agboss#777). A connection that
-   * dies silently is noticed within `mongodbWatchLivenessSeconds` (agbossjs/agboss#789): a warning
+   * dies silently is noticed within the watch liveness bound (`MongoDriver({ timeouts: { watchLiveness } })`, a connection's `watchLivenessSeconds`) (agbossjs/agboss#789): a warning
    * (`child-queue.watch-connection-lost`), a new stream and one wake-up.
    */
   override watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch> {
