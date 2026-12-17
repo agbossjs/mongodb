@@ -20,10 +20,12 @@ export interface MongoSettingsErrorOptions {
 }
 
 /**
- * The environment does not give what the MongoDB stores need: `mongodbUrl` (a `Secret` holding a
- * MongoDB connection string), and when set, `mongodbDatabase` (a name),
- * `mongodbTransactionReadConcern` (`snapshot` or `majority`) and `mongodbSchemaSetup` (`check` or
- * `migrate-on-start`) and `mongodbAllowLiveLeases` (`true` or `false`). The URL itself is never printed.
+ * The settings do not give what the MongoDB stores need (agbossjs/agboss#1321, #1324): the
+ * `MongoDriver` options of the application's `@DatabaseStorage` — `url` (a `secret(…)` holding a
+ * MongoDB connection string) and, when set, `database`, `transactionReadConcern`, `schemaSetup` and
+ * `timeouts` — or a `MongoConnection`'s settings object (`url`, `database`,
+ * `transactionReadConcern`, `schemaSetup`, `allowLiveLeases`, `watchLivenessSeconds`). The URL itself
+ * is never printed.
  */
 export class MongoSettingsError extends AGBossError {
   static override readonly code = "mongodb.settings-invalid" as const;
@@ -46,7 +48,7 @@ export interface MongoDurabilityErrorOptions {
  * The connection string asks for a write concern, read concern or read preference under which an
  * acknowledged write can be rolled back, or a read can see one that will be: `w` other than
  * `majority`, `journal=false`, a read concern weaker than `majority`, a read preference other than
- * `primary`. The application does not start — remove the option from `mongodbUrl`; the
+ * `primary`. The application does not start — remove the option from the `url`; the
  * connection sets `w=majority`, `journal=true`, read concern `majority` itself.
  */
 export class MongoDurabilityError extends AGBossError {
@@ -167,7 +169,7 @@ export interface MongoSchemaMissingErrorOptions {
 
 /**
  * The database lacks this package's schema — never migrated, migrated by an older package, or a
- * collection of the stores dropped since — and the environment does not set `mongodbSchemaSetup:
+ * collection of the stores dropped since — and the driver does not set `schemaSetup:
  * SchemaSetup.MigrateOnStart`: the application does not start. Run the migration
  * (`agboss-mongodb migrate`, a Kubernetes Job) or set the setting.
  */
@@ -191,7 +193,7 @@ export class MongoSchemaMissingError extends AGBossError {
           ? "was never migrated"
           : `is at version ${String(options.applied)}`;
     super(
-      `the MongoDB schema ${found}, this package needs version ${String(options.expected)}: run \`${MIGRATE_COMMAND}\` with MONGODB_URL set in the environment, and MONGODB_DATABASE (or --database) when the app names a database other than the URL's (or set mongodbSchemaSetup: SchemaSetup.MigrateOnStart in the environment)`,
+      `the MongoDB schema ${found}, this package needs version ${String(options.expected)}: run \`${MIGRATE_COMMAND}\` with MONGODB_URL set in the environment, and MONGODB_DATABASE (or --database) when the app names a database other than the URL's (or set schemaSetup: SchemaSetup.MigrateOnStart in MongoDriver({ … }))`,
       { cause: options.cause },
     );
     this.applied = options.applied;

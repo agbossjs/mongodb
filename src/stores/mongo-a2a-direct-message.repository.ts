@@ -53,7 +53,8 @@ function checkedLimit(limit: number): number {
  *   in flight, a live attempt's (agbossjs/agboss#860 D2) — and `limit` claims
  *   (`a2a-direct-message-sweep.ts`).
  *
- * Listed in `@Application({ providers })` beside `MongoA2ATaskRepository`, with `mongodbUrl`.
+ * Provided by `MongoDriver` (`MONGODB_STORES`) beside `MongoA2ATaskRepository`, on the application's
+ * MongoDB connection.
  */
 @Injectable({ deps: [MongoConnection], effect: "writes-db" })
 export class MongoA2ADirectMessageRepository extends A2ADirectMessageRepository {

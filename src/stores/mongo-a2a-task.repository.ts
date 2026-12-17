@@ -70,7 +70,7 @@ const messagesOf = (db: Db): Collection<A2AMessageDocument> =>
  *   such a message as accepted before (`MessageTaken`, no task) — never a second task within
  *   retention.
  *
- * Listed in `@Application({ providers })` with `mongodbUrl`.
+ * Provided by `MongoDriver` (`MONGODB_STORES`), on the application's MongoDB connection.
  */
 @Injectable({ deps: [MongoConnection], effect: "writes-db" })
 export class MongoA2ATaskRepository extends A2ATaskRepository {

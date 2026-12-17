@@ -1,7 +1,7 @@
 /**
  * agbossjs/agboss#789: the child queue's change stream notices a connection that dies silently —
  * through a TCP proxy that drops every byte with no FIN and no RST (`socket.destroy()` would be a
- * FIN). The instance warns within `mongodbWatchLivenessSeconds` (a ping every half, an answer due
+ * FIN). The instance warns within `watchLivenessSeconds` (a ping every half, an answer due
  * in the other half, on the clock), opens the stream on a new client after the first pause, wakes
  * once (the catch-up), then hears the next save. The driver alone takes 40 s to see such a
  * connection.

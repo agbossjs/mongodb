@@ -24,12 +24,12 @@ import { literal, storeNowOf } from "./store-time.js";
 
 /**
  * The stop and pause marks of a tree on MongoDB (agbossjs/agboss#1341b, #1341c): fields of the
- * tree's own lease document (`stopRequestedAt`, `stopMode`, `isExternallyPaused`,
- * `externalPauseReason`, `externalPauseMode`, `fencedThroughToken`), written with the thread's
- * history document in ONE transaction (the database's document is the authority, D6). A tree with
- * no document gets a seed document (token 0, released, never held).
+ * tree's fence document in `agboss_tree_fences` (agbossjs/agboss#1336, `tree-fence.ts`:
+ * `stopRequestedAt`, `stopMode`, `isExternallyPaused`, `externalPauseReason`, `externalPauseMode`,
+ * `fencedThroughToken`), written with the thread's history document in ONE transaction (the
+ * database's document is the authority, D6). A tree with no fence document gets a seed one.
  *
- * Every mark is ONE update of the lease document — an update pipeline run by the server on the
+ * Every mark is ONE update of the fence document — an update pipeline run by the server on the
  * document as it is, upserting it: no value is read by the client and written back, so two
  * concurrent writers cannot weaken a mark (a lost update):
  *
