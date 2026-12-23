@@ -18,17 +18,7 @@ export async function assertNotErased(
 ): Promise<void> {
   const { tenantId, rootExecutionId } = tree;
   if (rootExecutionId === undefined) return;
-  const _id = treeIdOf(tenantId, rootExecutionId);
-  await fencesOf(db).updateOne(
-    { _id },
-    [...seedStages({ tenantId, rootExecutionId }), COUNT_CHECK],
-    {
-      upsert: true,
-      session,
-    },
-  );
-  const fence = await fencesOf(db).findOne({ _id }, { session, projection: { erasedAt: 1 } });
-  if (fence?.erasedAt != null)
+  if (await isErasedIn(db, session, { tenantId, rootExecutionId }))
     throw erasedFencedOf({
       scopeKey: operation,
       tenantId,
@@ -37,4 +27,22 @@ export async function assertNotErased(
       token: 0,
       name: operation,
     });
+}
+
+/**
+ * Whether the tree is erased, asked as the guard of a write in its transaction: the fence document is written first
+ * (`fenceChecks`, a real change), so an erasure that marks the tree and this write cannot both commit.
+ */
+export async function isErasedIn(
+  db: Db,
+  session: ClientSession,
+  tree: { readonly tenantId: string; readonly rootExecutionId: string },
+): Promise<boolean> {
+  const _id = treeIdOf(tree.tenantId, tree.rootExecutionId);
+  await fencesOf(db).updateOne({ _id }, [...seedStages(tree), COUNT_CHECK], {
+    upsert: true,
+    session,
+  });
+  const fence = await fencesOf(db).findOne({ _id }, { session, projection: { erasedAt: 1 } });
+  return fence?.erasedAt != null;
 }

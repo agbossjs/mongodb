@@ -19,6 +19,7 @@ import {
   MongoMeshRequestRepository,
   MongoOutboundCallRepository,
   MongoPausedExecutionRepository,
+  MongoRootExecutionQueueRepository,
   type MongoConnection,
 } from "../../src/index.js";
 import { RecordingLogger } from "../support/recording-logger.js";
@@ -86,6 +87,12 @@ async function worldOf(database: TestDatabase, seam: StoreInstanceContext): Prom
       a2aDirectMessages: new MongoA2ADirectMessageRepository(connection),
       executionHistory: new MongoExecutionHistoryRepository(connection),
       childQueue: new MongoChildExecutionQueueRepository(
+        connection,
+        seam.clock,
+        seam.application,
+        new RecordingLogger(),
+      ),
+      rootQueue: new MongoRootExecutionQueueRepository(
         connection,
         seam.clock,
         seam.application,

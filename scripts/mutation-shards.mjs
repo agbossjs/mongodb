@@ -97,6 +97,14 @@ export const SHARDS = {
     tests: [CONFORMANCE, "tests/stores/{queue-watch,child-queue*}.test.ts"],
     contracts: ["childExecutionQueue"],
   },
+  // the durable root queue (agbossjs/agboss#1614): a save decided with the erased check, the replay and the business key in one
+  // transaction, a claim of the longest-waiting row that no unread head of its thread holds back, a completion and a requeue
+  // filtered on the claim, a withdrawal that never wins against a claim, and the erasure that tombstones a keyed row
+  "root-queue": {
+    mutate: ["src/stores/mongo-root-execution-queue.repository.ts", "src/stores/root-queue/*.ts"],
+    tests: [CONFORMANCE, "tests/stores/root-queue*.test.ts"],
+    contracts: ["rootExecutionQueue"],
+  },
   // the child queue's watch (agbossjs/agboss#777, #1088, #1345): its change stream, the cursors it
   // knows of, the close that kills them, and the client it runs on
   "queue-watch": {

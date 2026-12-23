@@ -18,6 +18,7 @@ import {
   MongoOutboundCallRepository,
   MongoPausedExecutionRepository,
   MongoRateLimitRepository,
+  MongoRootExecutionQueueRepository,
 } from "../../src/index.js";
 import { SHARDS } from "../../scripts/mutation-shards.mjs";
 import { emptyAll, testDatabase } from "../support/database.js";
@@ -84,6 +85,20 @@ storeConformance({
         database,
         (connection, seam) =>
           new MongoChildExecutionQueueRepository(
+            connection,
+            seam.clock,
+            seam.application,
+            new RecordingLogger(),
+          ),
+      ),
+      capabilities: [StoreCapability.WatchQueued],
+    },
+    // agbossjs/agboss#1614: the durable root queue, with the change-stream wake of `watchQueued`
+    rootExecutionQueue: {
+      ...mongoStore(
+        database,
+        (connection, seam) =>
+          new MongoRootExecutionQueueRepository(
             connection,
             seam.clock,
             seam.application,

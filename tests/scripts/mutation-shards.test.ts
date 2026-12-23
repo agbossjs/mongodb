@@ -35,6 +35,8 @@ const NON_SHARDED_SRC: Readonly<Record<string, string>> = {
     "the data maps of the record, ledger and pause stores: declarations the data-map contract checks against the real collections; no logic",
   "src/stores/erasure/data-maps-trees.ts":
     "the data maps of the lease, tree, checkpoint, history and queue stores: declarations the data-map contract checks against the real collections; no logic",
+  "src/stores/erasure/data-maps-queue.ts":
+    "the data map of the root queue: a declaration the data-map contract checks against the real collection; no logic",
   "src/stores/bundles.ts":
     "the store classes as two lists for `@Application({ providers })`: imports and arrays, no logic",
   // append-only logs and last-write stores: no once-only claim, no compare-and-set

@@ -55,6 +55,7 @@ import { DriverTimeouts } from '@agboss/core/stores';
 import { EffectKey } from '@agboss/core/stores';
 import { EndedTree } from '@agboss/core/stores';
 import { EndedTree as EndedTree_2 } from '@agboss/core';
+import { EnqueueRootOutcome } from '@agboss/core';
 import type { EnvRef } from '@agboss/core';
 import { ErasureCancelOutcome } from '@agboss/core';
 import { ErasureJob } from '@agboss/core';
@@ -148,10 +149,14 @@ import { PendingWrite } from '@agboss/core/stores';
 import { PlannedNotice } from '@agboss/core/stores';
 import { PollSchedule } from '@agboss/core/stores';
 import { QueuedChildExecution } from '@agboss/core';
+import { QueuedRootExecution } from '@agboss/core';
 import { RateLimitLease } from '@agboss/core';
 import { RateLimitRepository } from '@agboss/core';
 import { ResolvedSettings } from '@agboss/core/stores';
+import { RootExecutionQueueCounts } from '@agboss/core';
+import { RootExecutionQueueRepository } from '@agboss/core';
 import { RunnableConfig } from '@agboss/core/stores';
+import { RunningRootPage } from '@agboss/core';
 import { SchemaSetup } from '@agboss/core/stores';
 import { ScopedTreePage } from '@agboss/core';
 import type { SecretRef } from '@agboss/core';
@@ -207,6 +212,7 @@ export const Collections: {
     readonly Pauses: "agboss_pauses";
     readonly PauseNotices: "agboss_pause_notices";
     readonly ChildExecutionQueue: "agboss_child_execution_queue";
+    readonly RootExecutionQueue: "agboss_root_execution_queue";
     readonly CostCounters: "agboss_cost_counters";
     readonly CostMaxSpend: "agboss_cost_max_spend";
     readonly CostEntries: "agboss_cost_entries";
@@ -439,10 +445,10 @@ export class MongoCostLedgerRepository extends CostLedgerRepository {
 }
 
 // @public
-export const MONGODB_DURABLE_STORES: readonly [typeof MongoExecutionRecordRepository, typeof MongoPausedExecutionRepository, typeof MongoCheckpointSaver, typeof MongoExecutionTreeRepository, typeof MongoExecutionAuditLogRepository, typeof MongoCostLedgerRepository, typeof MongoExecutionHistoryRepository, typeof MongoMeshRequestRepository, typeof MongoA2ATaskRepository, typeof MongoA2ADirectMessageRepository];
+export const MONGODB_DURABLE_STORES: readonly [typeof MongoExecutionRecordRepository, typeof MongoRootExecutionQueueRepository, typeof MongoPausedExecutionRepository, typeof MongoCheckpointSaver, typeof MongoExecutionTreeRepository, typeof MongoExecutionAuditLogRepository, typeof MongoCostLedgerRepository, typeof MongoExecutionHistoryRepository, typeof MongoMeshRequestRepository, typeof MongoA2ATaskRepository, typeof MongoA2ADirectMessageRepository];
 
 // @public
-export const MONGODB_STORES: readonly [typeof MongoExecutionLeaseRepository, typeof MongoChildExecutionQueueRepository, typeof MongoRateLimitRepository, typeof MongoFencedEffectRepository, typeof MongoOutboundCallRepository, typeof MongoExecutionRecordRepository, typeof MongoPausedExecutionRepository, typeof MongoCheckpointSaver, typeof MongoExecutionTreeRepository, typeof MongoExecutionAuditLogRepository, typeof MongoCostLedgerRepository, typeof MongoExecutionHistoryRepository, typeof MongoMeshRequestRepository, typeof MongoA2ATaskRepository, typeof MongoA2ADirectMessageRepository];
+export const MONGODB_STORES: readonly [typeof MongoExecutionLeaseRepository, typeof MongoChildExecutionQueueRepository, typeof MongoRateLimitRepository, typeof MongoFencedEffectRepository, typeof MongoOutboundCallRepository, typeof MongoExecutionRecordRepository, typeof MongoRootExecutionQueueRepository, typeof MongoPausedExecutionRepository, typeof MongoCheckpointSaver, typeof MongoExecutionTreeRepository, typeof MongoExecutionAuditLogRepository, typeof MongoCostLedgerRepository, typeof MongoExecutionHistoryRepository, typeof MongoMeshRequestRepository, typeof MongoA2ATaskRepository, typeof MongoA2ADirectMessageRepository];
 
 // @public
 export class MongoDeploymentError extends AGBossError {
@@ -968,6 +974,42 @@ export class MongoRateLimitRepository extends RateLimitRepository {
 }
 
 // @public
+export class MongoRootExecutionQueueRepository extends RootExecutionQueueRepository {
+    constructor(connection: MongoConnection, clock: Clock, applicationContext: ApplicationContext, logger: Logger);
+    // (undocumented)
+    claimNextQueued(...input: Parameters<RootExecutionQueueRepository["claimNextQueued"]>): Promise<QueuedRootExecution | undefined>;
+    // (undocumented)
+    codecBlocked(...input: Parameters<NonNullable<RootExecutionQueueRepository["codecBlocked"]>>): ReturnType<NonNullable<RootExecutionQueueRepository["codecBlocked"]>>;
+    // (undocumented)
+    completeByTenantIdAndExecutionId(tenantId: string, executionId: string, status: ExecutionRecordStatus): Promise<boolean>;
+    // (undocumented)
+    completeIfClaimed(tenantId: string, executionId: string, claimedAt: Date, status: ExecutionRecordStatus): Promise<boolean>;
+    // (undocumented)
+    countByStatus(): Promise<RootExecutionQueueCounts>;
+    static readonly dataMap: DataMap;
+    // (undocumented)
+    deleteExpiredBefore(cutoff: Date): Promise<number>;
+    // (undocumented)
+    enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
+    // (undocumented)
+    findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
+    // (undocumented)
+    findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
+    // (undocumented)
+    ping(): Promise<void>;
+    // (undocumented)
+    releasePinnedBuildForExperiment(experimentId: string): Promise<number>;
+    // (undocumented)
+    requeueIfClaimed(tenantId: string, executionId: string, claimedAt: Date): Promise<boolean>;
+    watchQueued(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
+    // (undocumented)
+    withdrawQueuedByExecutionId(tenantId: string, executionId: string): Promise<boolean>;
+    // (undocumented)
+    withdrawQueuedByThread(tenantId: string, threadId: string): Promise<readonly QueuedRootExecution[]>;
+}
+
+// @public
 export class MongoSchemaIncompatibleError extends AGBossError {
     constructor(options: MongoSchemaIncompatibleErrorOptions);
     // (undocumented)
@@ -1367,6 +1409,20 @@ export { SchemaSetup }
 // src/stores/mongo-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "clearWindow".
 // src/stores/mongo-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "pauseUntil".
 // src/stores/mongo-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "pausedUntil".
+// src/stores/mongo-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "ping".
+// src/stores/mongo-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "enqueue".
+// src/stores/mongo-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndExecutionId".
+// src/stores/mongo-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "claimNextQueued".
+// src/stores/mongo-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "codecBlocked".
+// src/stores/mongo-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "requeueIfClaimed".
+// src/stores/mongo-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeIfClaimed".
+// src/stores/mongo-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "completeByTenantIdAndExecutionId".
+// src/stores/mongo-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "withdrawQueuedByThread".
+// src/stores/mongo-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "withdrawQueuedByExecutionId".
+// src/stores/mongo-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "releasePinnedBuildForExperiment".
+// src/stores/mongo-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findRunningByStatus".
+// src/stores/mongo-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "deleteExpiredBefore".
+// src/stores/mongo-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "countByStatus".
 // src/stores/mongo-steer-leases.repository.ts - (ae-undocumented) Missing documentation for "recordSteer".
 // src/stores/mongo-steer-leases.repository.ts - (ae-undocumented) Missing documentation for "pendingSteerOf".
 // src/stores/mongo-steer-leases.repository.ts - (ae-undocumented) Missing documentation for "claimSteer".

@@ -78,6 +78,11 @@ export const Collections = {
   PauseNotices: "agboss_pause_notices",
   /** The children queued for any instance (#333). */
   ChildExecutionQueue: "agboss_child_execution_queue",
+  /**
+   * The roots `app.enqueue` accepted (agbossjs/agboss#1614, ADR-0045): one document per root, `_id` its tenant and execution id,
+   * claimed by `findOneAndUpdate` in the order queued.
+   */
+  RootExecutionQueue: "agboss_root_execution_queue",
   /** One counter per budget, scope, scope key and period (agbossjs/agboss#483). */
   CostCounters: "agboss_cost_counters",
   /** The last `maxSpend()` read per budget, scope and scope key. */

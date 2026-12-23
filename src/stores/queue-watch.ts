@@ -68,6 +68,7 @@ export class MongoQueueWatch implements ChildExecutionQueueWatch {
     private readonly clock: Clock,
     private readonly warn: (message: string) => void,
     private readonly onQueued: () => void,
+    private readonly collection: string,
   ) {}
 
   /** Watches now; rejects when the deployment does not answer (the caller tries again later). */
@@ -76,8 +77,9 @@ export class MongoQueueWatch implements ChildExecutionQueueWatch {
     clock: Clock,
     warn: (message: string) => void,
     onQueued: () => void,
+    collection: string = Collections.ChildExecutionQueue,
   ): Promise<MongoQueueWatch> {
-    const watch = new MongoQueueWatch(connection, clock, warn, onQueued);
+    const watch = new MongoQueueWatch(connection, clock, warn, onQueued, collection);
     await watch.#start();
     return watch;
   }
@@ -114,7 +116,7 @@ export class MongoQueueWatch implements ChildExecutionQueueWatch {
         db.command({ ping: 1 }).then(startAfter),
         this.#unanswered(livenessSeconds, AbortSignal.any([attempt.signal, this.#stopped.signal])),
       ]);
-      const stream = db.collection(Collections.ChildExecutionQueue).watch(QUEUED_CHANGES, {
+      const stream = db.collection(this.collection).watch(QUEUED_CHANGES, {
         maxAwaitTimeMS: awaitFor(livenessSeconds),
         ...(startAtOperationTime === undefined ? {} : { startAtOperationTime }),
       });
@@ -273,7 +275,15 @@ export class MongoQueueWatch implements ChildExecutionQueueWatch {
     const grace = seconds(livenessSeconds / 2 + CLOSE_GRACE / 1000);
     try {
       const orphans = this.#orphans.splice(0);
-      await killDropped(db, orphans, this.#open?.generation, this.clock, this.warn, grace);
+      await killDropped(
+        db,
+        orphans,
+        this.#open?.generation,
+        this.clock,
+        this.warn,
+        grace,
+        this.collection,
+      );
     } finally {
       await closeClientBounded(client, this.clock);
     }

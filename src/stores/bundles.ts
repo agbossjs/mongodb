@@ -11,6 +11,7 @@ import { MongoExecutionTreeRepository } from "./mongo-execution-tree.repository.
 import { MongoFencedEffectRepository } from "./mongo-fenced-effect.repository.js";
 import { MongoMeshRequestRepository } from "./mongo-mesh-request.repository.js";
 import { MongoOutboundCallRepository } from "./mongo-outbound-call.repository.js";
+import { MongoRootExecutionQueueRepository } from "./mongo-root-execution-queue.repository.js";
 import { MongoPausedExecutionRepository } from "./mongo-paused-execution.repository.js";
 import { MongoRateLimitRepository } from "./mongo-rate-limit.repository.js";
 
@@ -27,6 +28,7 @@ import { MongoRateLimitRepository } from "./mongo-rate-limit.repository.js";
  */
 export const MONGODB_DURABLE_STORES = [
   MongoExecutionRecordRepository,
+  MongoRootExecutionQueueRepository,
   MongoPausedExecutionRepository,
   MongoCheckpointSaver,
   MongoExecutionTreeRepository,

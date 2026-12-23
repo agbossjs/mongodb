@@ -20,6 +20,7 @@ export const TIMEOUTS_MS = {
   money: 120_000,
   queue: 120_000,
   "queue-watch": 120_000,
+  "root-queue": 120_000,
   "a2a-direct": 120_000,
   "a2a-tasks": 120_000,
   "mesh-requests": 120_000,
