@@ -166,7 +166,7 @@ describe("the hold's writes", () => {
   it("a lift's latch is a single command whose lost reply is an unknown outcome naming it", async () => {
     const world = recordingDb({ [`${Collections.TreeFences}.findOneAndUpdate`]: [down] });
 
-    await expect(repositoryOn(world).latchHoldLift(TREE as never)).rejects.toMatchObject({
+    await expect(repositoryOn(world).latchHoldLift(TREE)).rejects.toMatchObject({
       operation: "latchHoldLift",
     });
   });
@@ -174,7 +174,7 @@ describe("the hold's writes", () => {
   it("a clear without a history document is a single command whose lost reply is an unknown outcome naming it", async () => {
     const world = recordingDb({ [`${Collections.TreeFences}.updateOne`]: [down] });
 
-    await expect(repositoryOn(world).clearFrameworkHold(TREE as never)).rejects.toMatchObject({
+    await expect(repositoryOn(world).clearFrameworkHold(TREE)).rejects.toMatchObject({
       operation: "clearFrameworkHold",
     });
   });
