@@ -22,7 +22,7 @@ function recording(found: object | null) {
 const TREE = { tenantId: "default", rootExecutionId: "root-1", executionIds: ["child-1"] };
 
 describe("holdsDataByMap on the root queue", () => {
-  it("asks for a row of the tenant whose root or execution key is the tree's, projecting only the id", async () => {
+  it("asks for a row of the tenant whose root key is the tree's root (the queue has no execution key), projecting only the id", async () => {
     const { db, log } = recording(null);
 
     expect(await holdsDataByMap(db, ROOT_EXECUTION_QUEUE_DATA_MAP, TREE)).toBe(false);
@@ -32,7 +32,7 @@ describe("holdsDataByMap on the root queue", () => {
         "agboss_root_execution_queue",
         {
           tenantId: "default",
-          $or: [{ executionId: "root-1" }, { executionId: { $in: ["root-1", "child-1"] } }],
+          $or: [{ executionId: "root-1" }],
         },
         { projection: { _id: 1 } },
       ],
