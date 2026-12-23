@@ -996,7 +996,12 @@ export class MongoRootExecutionQueueRepository extends RootExecutionQueueReposit
     findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedRootExecution | undefined>;
     // (undocumented)
     findRunningByStatus(limit: number, after?: string): Promise<RunningRootPage>;
-    holdsDataOf(tree: Parameters<typeof holdsDataByMap>[2]): Promise<boolean>;
+    holdsDataOf(tree: {
+        readonly tenantId: string;
+        readonly rootExecutionId: string;
+        readonly executionIds: readonly string[];
+        readonly threadId?: string | undefined;
+    }): Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)

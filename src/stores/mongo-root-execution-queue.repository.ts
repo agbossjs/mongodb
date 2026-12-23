@@ -45,7 +45,12 @@ export class MongoRootExecutionQueueRepository extends RootExecutionQueueReposit
   readonly eraseData = erasedRootQueue(() => this.connection);
 
   /** Whether the queue still holds a row of the ended tree an erasure would act on (agbossjs/agboss#1689): one `findOne`. */
-  holdsDataOf(tree: Parameters<typeof holdsDataByMap>[2]): Promise<boolean> {
+  holdsDataOf(tree: {
+    readonly tenantId: string;
+    readonly rootExecutionId: string;
+    readonly executionIds: readonly string[];
+    readonly threadId?: string | undefined;
+  }): Promise<boolean> {
     return holdsDataByMap(this.connection.db, ROOT_EXECUTION_QUEUE_DATA_MAP, tree);
   }
 
