@@ -17,6 +17,7 @@ import type { Collection, Filter } from "mongodb";
 import { Collections } from "../connection/collections.js";
 import { MongoConnection } from "../connection/mongodb-connection.js";
 import { ROOT_EXECUTION_QUEUE_DATA_MAP } from "./erasure/data-maps-queue.js";
+import { holdsDataByMap } from "./erasure/holds-data.js";
 import { erasedRootQueue } from "./root-queue/root-queue-erase.js";
 import { claimedRoot } from "./root-queue/root-queue-claim.js";
 import { enqueuedRoot } from "./root-queue/root-queue-enqueue.js";
@@ -42,6 +43,11 @@ export class MongoRootExecutionQueueRepository extends RootExecutionQueueReposit
 
   /** Executes the data map's erasure for the scope (agbossjs/agboss#1471): a keyed row is tombstoned, any other deleted. */
   readonly eraseData = erasedRootQueue(() => this.connection);
+
+  /** Whether the queue still holds a row of the ended tree an erasure would act on (agbossjs/agboss#1689): one `findOne`. */
+  holdsDataOf(tree: Parameters<typeof holdsDataByMap>[2]): Promise<boolean> {
+    return holdsDataByMap(this.connection.db, ROOT_EXECUTION_QUEUE_DATA_MAP, tree);
+  }
 
   constructor(
     private readonly connection: MongoConnection,

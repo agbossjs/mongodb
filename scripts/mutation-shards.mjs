@@ -101,7 +101,11 @@ export const SHARDS = {
   // transaction, a claim of the longest-waiting row that no unread head of its thread holds back, a completion and a requeue
   // filtered on the claim, a withdrawal that never wins against a claim, and the erasure that tombstones a keyed row
   "root-queue": {
-    mutate: ["src/stores/mongo-root-execution-queue.repository.ts", "src/stores/root-queue/*.ts"],
+    mutate: [
+      "src/stores/mongo-root-execution-queue.repository.ts",
+      "src/stores/root-queue/*.ts",
+      "src/stores/erasure/holds-data.ts",
+    ],
     tests: [CONFORMANCE, "tests/stores/root-queue*.test.ts"],
     contracts: ["rootExecutionQueue"],
   },
