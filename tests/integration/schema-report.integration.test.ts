@@ -74,6 +74,7 @@ describe("inspectedMongoSchema", () => {
       [1, "baseline_0_1_2", "stop-required"],
       [2, "pauses_by_pause_id", "online-safe"],
       [3, "root_execution_queue", "online-safe"],
+      [4, "execution_streams", "online-safe"],
     ]);
     expect(report.baseline).toBe("baseline_0_1_2");
   });
@@ -85,8 +86,8 @@ describe("inspectedMongoSchema", () => {
     const report = await reportOf(database);
 
     expect(report.rollout).toBe("online-safe");
-    expect(report.pending.map((step) => step.name)).toEqual(["root_execution_queue"]);
-    expect(report.pending.map((step) => step.minReaderVersion)).toEqual([2]);
+    expect(report.pending.map((step) => step.name)).toEqual(["execution_streams"]);
+    expect(report.pending.map((step) => step.minReaderVersion)).toEqual([3]);
   });
 
   it("a database a newer package migrated is too-new", async () => {
@@ -142,7 +143,7 @@ describe("the driver's inspectSchema and a dry run", () => {
     const dry = await driver.migrate?.(resolved, { allowLiveLeases: false, dryRun: true });
 
     expect(report?.rollout).toBe("online-safe");
-    expect(dry).toEqual({ applied: ["root_execution_queue"] });
+    expect(dry).toEqual({ applied: ["execution_streams"] });
     expect((await reportOf(database)).appliedVersion).toBe(SCHEMA_VERSION - 1);
   });
 });

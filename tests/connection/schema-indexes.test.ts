@@ -201,6 +201,17 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
     { name: "by_owner", key: up("tenantId", "ownerId") },
     { name: "by_execution", key: up("executionId") },
   ],
+  [Collections.ExecutionStreamHeads]: [
+    { name: "by_expiry", key: up("expiresAt"), partial: { expiresAt: { $type: "date" } } },
+    { name: "by_owner", key: up("tenantId", "ownerId") },
+    { name: "by_thread", key: up("tenantId", "threadId") },
+    { name: "by_root", key: up("rootExecutionId") },
+  ],
+  [Collections.ExecutionStreamEvents]: [
+    { name: "by_tree", key: up("tenantId", "rootExecutionId", "seq"), unique: true },
+    { name: "by_owner", key: up("tenantId", "ownerId") },
+    { name: "by_thread", key: up("tenantId", "threadId") },
+  ],
   [Collections.ExecutionHistory]: [
     { name: "by_actor", key: up("tenantId", "actorIds") },
     { name: "by_execution", key: up("executionId", "startedMs") },

@@ -4,7 +4,7 @@ import type { MongoConnection } from "../connection/mongodb-connection.js";
 import { watchClientOf } from "../connection/watch-client.js";
 import type { ChildExecutionQueueWatch, Clock } from "@agboss/core";
 import { seconds, type Milliseconds } from "@agboss/core/units";
-import type { ChangeStream, Db, MongoClient } from "mongodb";
+import type { ChangeStream, Db, Document, MongoClient } from "mongodb";
 import { awaitFor, startAfter, PAUSES, QUEUED_CHANGES } from "./queue-changes.js";
 import { Collections } from "../connection/collections.js";
 import {
@@ -67,8 +67,9 @@ export class MongoQueueWatch implements ChildExecutionQueueWatch {
     private readonly connection: MongoConnection,
     private readonly clock: Clock,
     private readonly warn: (message: string) => void,
-    private readonly onQueued: () => void,
+    private readonly onQueued: (change?: Document) => void,
     private readonly collection: string,
+    private readonly pipeline: Document[],
   ) {}
 
   /** Watches now; rejects when the deployment does not answer (the caller tries again later). */
@@ -76,10 +77,11 @@ export class MongoQueueWatch implements ChildExecutionQueueWatch {
     connection: MongoConnection,
     clock: Clock,
     warn: (message: string) => void,
-    onQueued: () => void,
+    onQueued: (change?: Document) => void,
     collection: string = Collections.ChildExecutionQueue,
+    pipeline: Document[] = QUEUED_CHANGES,
   ): Promise<MongoQueueWatch> {
-    const watch = new MongoQueueWatch(connection, clock, warn, onQueued, collection);
+    const watch = new MongoQueueWatch(connection, clock, warn, onQueued, collection, pipeline);
     await watch.#start();
     return watch;
   }
@@ -116,7 +118,7 @@ export class MongoQueueWatch implements ChildExecutionQueueWatch {
         db.command({ ping: 1 }).then(startAfter),
         this.#unanswered(livenessSeconds, AbortSignal.any([attempt.signal, this.#stopped.signal])),
       ]);
-      const stream = db.collection(this.collection).watch(QUEUED_CHANGES, {
+      const stream = db.collection(this.collection).watch(this.pipeline, {
         maxAwaitTimeMS: awaitFor(livenessSeconds),
         ...(startAtOperationTime === undefined ? {} : { startAtOperationTime }),
       });
@@ -136,8 +138,8 @@ export class MongoQueueWatch implements ChildExecutionQueueWatch {
       // a stream dropped as dead is closed, but its driver may still deliver what was in flight, or
       // resume it once connections go through again: only the current stream is heard
       // (agbossjs/agboss#1051)
-      stream.on("change", () => {
-        if (this.#isCurrent(open)) this.onQueued();
+      stream.on("change", (change: Document) => {
+        if (this.#isCurrent(open)) this.onQueued(change);
       });
       stream.on("error", (error) => {
         this.#lost(open, `its change stream failed: ${error.message}`);
@@ -275,15 +277,8 @@ export class MongoQueueWatch implements ChildExecutionQueueWatch {
     const grace = seconds(livenessSeconds / 2 + CLOSE_GRACE / 1000);
     try {
       const orphans = this.#orphans.splice(0);
-      await killDropped(
-        db,
-        orphans,
-        this.#open?.generation,
-        this.clock,
-        this.warn,
-        grace,
-        this.collection,
-      );
+      const { clock, warn, collection } = this;
+      await killDropped(db, orphans, this.#open?.generation, clock, warn, grace, collection);
     } finally {
       await closeClientBounded(client, this.clock);
     }

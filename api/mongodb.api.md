@@ -77,8 +77,13 @@ import { ExecutionRecordRepository } from '@agboss/core';
 import { ExecutionRecordStatus } from '@agboss/core';
 import { ExecutionRecordStatusQuery } from '@agboss/core/stores';
 import { ExecutionSteerEntry } from '@agboss/core';
-import { ExecutionTree } from '@agboss/core';
-import { ExecutionTree as ExecutionTree_2 } from '@agboss/core/stores';
+import { ExecutionStreamAppendOptions } from '@agboss/core';
+import { ExecutionStreamRepository } from '@agboss/core';
+import { ExecutionStreamSlice } from '@agboss/core';
+import { ExecutionStreamTreeKey } from '@agboss/core';
+import { ExecutionStreamWatch } from '@agboss/core';
+import { ExecutionTree } from '@agboss/core/stores';
+import { ExecutionTree as ExecutionTree_2 } from '@agboss/core';
 import { ExecutionTreeRepository } from '@agboss/core';
 import { ExecutionTreeValue } from '@agboss/core';
 import { FencedEffectRepository } from '@agboss/core';
@@ -160,6 +165,7 @@ import { RunningRootPage } from '@agboss/core';
 import { SchemaSetup } from '@agboss/core/stores';
 import { ScopedTreePage } from '@agboss/core';
 import type { SecretRef } from '@agboss/core';
+import { SequencedExecutionEvent } from '@agboss/core';
 import { SetAsideMailbox } from '@agboss/core/stores';
 import { StatusContext } from '@agboss/core/stores';
 import type { SteerClaim } from '@agboss/core';
@@ -213,6 +219,8 @@ export const Collections: {
     readonly PauseNotices: "agboss_pause_notices";
     readonly ChildExecutionQueue: "agboss_child_execution_queue";
     readonly RootExecutionQueue: "agboss_root_execution_queue";
+    readonly ExecutionStreamHeads: "agboss_execution_stream_heads";
+    readonly ExecutionStreamEvents: "agboss_execution_stream_events";
     readonly CostCounters: "agboss_cost_counters";
     readonly CostMaxSpend: "agboss_cost_max_spend";
     readonly CostEntries: "agboss_cost_entries";
@@ -445,10 +453,10 @@ export class MongoCostLedgerRepository extends CostLedgerRepository {
 }
 
 // @public
-export const MONGODB_DURABLE_STORES: readonly [typeof MongoExecutionRecordRepository, typeof MongoRootExecutionQueueRepository, typeof MongoPausedExecutionRepository, typeof MongoCheckpointSaver, typeof MongoExecutionTreeRepository, typeof MongoExecutionAuditLogRepository, typeof MongoCostLedgerRepository, typeof MongoExecutionHistoryRepository, typeof MongoMeshRequestRepository, typeof MongoA2ATaskRepository, typeof MongoA2ADirectMessageRepository];
+export const MONGODB_DURABLE_STORES: readonly [typeof MongoExecutionRecordRepository, typeof MongoRootExecutionQueueRepository, typeof MongoExecutionStreamRepository, typeof MongoPausedExecutionRepository, typeof MongoCheckpointSaver, typeof MongoExecutionTreeRepository, typeof MongoExecutionAuditLogRepository, typeof MongoCostLedgerRepository, typeof MongoExecutionHistoryRepository, typeof MongoMeshRequestRepository, typeof MongoA2ATaskRepository, typeof MongoA2ADirectMessageRepository];
 
 // @public
-export const MONGODB_STORES: readonly [typeof MongoExecutionLeaseRepository, typeof MongoChildExecutionQueueRepository, typeof MongoRateLimitRepository, typeof MongoFencedEffectRepository, typeof MongoOutboundCallRepository, typeof MongoExecutionRecordRepository, typeof MongoRootExecutionQueueRepository, typeof MongoPausedExecutionRepository, typeof MongoCheckpointSaver, typeof MongoExecutionTreeRepository, typeof MongoExecutionAuditLogRepository, typeof MongoCostLedgerRepository, typeof MongoExecutionHistoryRepository, typeof MongoMeshRequestRepository, typeof MongoA2ATaskRepository, typeof MongoA2ADirectMessageRepository];
+export const MONGODB_STORES: readonly [typeof MongoExecutionLeaseRepository, typeof MongoChildExecutionQueueRepository, typeof MongoRateLimitRepository, typeof MongoFencedEffectRepository, typeof MongoOutboundCallRepository, typeof MongoExecutionRecordRepository, typeof MongoRootExecutionQueueRepository, typeof MongoExecutionStreamRepository, typeof MongoPausedExecutionRepository, typeof MongoCheckpointSaver, typeof MongoExecutionTreeRepository, typeof MongoExecutionAuditLogRepository, typeof MongoCostLedgerRepository, typeof MongoExecutionHistoryRepository, typeof MongoMeshRequestRepository, typeof MongoA2ATaskRepository, typeof MongoA2ADirectMessageRepository];
 
 // @public
 export class MongoDeploymentError extends AGBossError {
@@ -532,7 +540,7 @@ export abstract class MongoErasureLeases extends MongoSteerLeases {
     // (undocumented)
     finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     // (undocumented)
-    markErased(tree: ExecutionTree_2 & {
+    markErased(tree: ExecutionTree & {
         readonly ownerId?: string | undefined;
         readonly threadId?: string | undefined;
     }): Promise<boolean>;
@@ -686,18 +694,41 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
 }
 
 // @public
+export class MongoExecutionStreamRepository extends ExecutionStreamRepository {
+    constructor(connection: MongoConnection, clock: Clock, logger: Logger);
+    // (undocumented)
+    appendBatch(tree: ExecutionStreamTreeKey, events: readonly Omit<SequencedExecutionEvent, "sequence">[], options: ExecutionStreamAppendOptions): Promise<number>;
+    static readonly dataMap: DataMap;
+    // (undocumented)
+    deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
+    holdsDataOf(tree: {
+        readonly tenantId: string;
+        readonly rootExecutionId: string;
+        readonly executionIds: readonly string[];
+        readonly threadId?: string | undefined;
+    }): Promise<boolean>;
+    // (undocumented)
+    ping(): Promise<void>;
+    // (undocumented)
+    readAfter(tree: ExecutionTree, afterSequence: number, limit: number): Promise<ExecutionStreamSlice | undefined>;
+    // (undocumented)
+    watchTree(tree: ExecutionTree, onChanged: () => void): Promise<ExecutionStreamWatch>;
+}
+
+// @public
 export class MongoExecutionTreeRepository extends ExecutionTreeRepository {
     constructor(connection: MongoConnection);
     static readonly dataMap: DataMap;
     // (undocumented)
-    deleteAllInTree(tree: ExecutionTree): Promise<void>;
+    deleteAllInTree(tree: ExecutionTree_2): Promise<void>;
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
-    findByIdInTree(tree: ExecutionTree, key: string): Promise<ExecutionTreeValue | undefined>;
+    findByIdInTree(tree: ExecutionTree_2, key: string): Promise<ExecutionTreeValue | undefined>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
-    saveIfAbsentInTree(tree: ExecutionTree, key: string, value: ExecutionTreeValue): Promise<boolean>;
+    saveIfAbsentInTree(tree: ExecutionTree_2, key: string, value: ExecutionTreeValue): Promise<boolean>;
 }
 
 // @public
@@ -716,13 +747,13 @@ export class MongoFencedEffectRepository extends FencedEffectRepository {
 // @public
 export abstract class MongoHoldLeases extends MongoLeaseMarks {
     // (undocumented)
-    clearFrameworkHold(tree: ExecutionTree_2, transition?: NewStatusTransition): Promise<void>;
+    clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     // (undocumented)
-    latchHoldLift(tree: ExecutionTree_2): Promise<FrameworkHold | undefined>;
+    latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
     // (undocumented)
     listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     // (undocumented)
-    raiseFrameworkHold(tree: ExecutionTree_2, request: FrameworkHoldRequest, transition?: NewStatusTransition): Promise<FrameworkHold>;
+    raiseFrameworkHold(tree: ExecutionTree, request: FrameworkHoldRequest, transition?: NewStatusTransition): Promise<FrameworkHold>;
 }
 
 // @public
@@ -738,24 +769,24 @@ export abstract class MongoLeaseMarks extends ExecutionLeaseRepository implement
     endClusterLease(lease: ExecutionLease, end: {
         readonly isRetired: boolean;
     }): Promise<void>;
-    isCancelRequested(tree: ExecutionTree_2): Promise<boolean>;
+    isCancelRequested(tree: ExecutionTree): Promise<boolean>;
     // (undocumented)
     protected get leases(): Collection<LeaseDocument>;
-    markedOf(tree: ExecutionTree_2): Promise<TreeMarks>;
+    markedOf(tree: ExecutionTree): Promise<TreeMarks>;
     // (undocumented)
-    mirroredLeaseOf(tree: ExecutionTree_2): Promise<MirroredLease | undefined>;
+    mirroredLeaseOf(tree: ExecutionTree): Promise<MirroredLease | undefined>;
     // (undocumented)
-    pauseOf(tree: ExecutionTree_2): Promise<PauseMarks>;
+    pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
     requestCancel(...input: CancelRequestArgs): Promise<boolean>;
     // (undocumented)
-    requestPause(tree: ExecutionTree_2, request: PauseRequest, transition?: NewStatusTransition): Promise<void>;
+    requestPause(tree: ExecutionTree, request: PauseRequest, transition?: NewStatusTransition): Promise<void>;
     // (undocumented)
-    requestStop(tree: ExecutionTree_2, mode: InterruptMode, transition?: NewStatusTransition): Promise<void>;
+    requestStop(tree: ExecutionTree, mode: InterruptMode, transition?: NewStatusTransition): Promise<void>;
     // (undocumented)
-    stopOf(tree: ExecutionTree_2): Promise<StopMark | undefined>;
+    stopOf(tree: ExecutionTree): Promise<StopMark | undefined>;
     syncClusterLease(lease: ExecutionLease): Promise<ClusterLeaseSync>;
     // (undocumented)
-    unpause(tree: ExecutionTree_2, transition?: NewStatusTransition): Promise<void>;
+    unpause(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
 }
 
 // @public
@@ -1101,13 +1132,13 @@ export interface MongoSettingsErrorOptions {
 // @public
 export abstract class MongoSteerLeases extends MongoHoldLeases {
     // (undocumented)
-    claimSteer(tree: ExecutionTree_2, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
+    claimSteer(tree: ExecutionTree, steerId: string, claimKey: string): Promise<SteerClaim | undefined>;
     // (undocumented)
-    clearSteer(tree: ExecutionTree_2, steerId: string): Promise<PendingSteer | undefined>;
+    clearSteer(tree: ExecutionTree, steerId: string): Promise<PendingSteer | undefined>;
     // (undocumented)
-    pendingSteerOf(tree: ExecutionTree_2): Promise<PendingSteer | undefined>;
+    pendingSteerOf(tree: ExecutionTree): Promise<PendingSteer | undefined>;
     // (undocumented)
-    recordSteer(tree: ExecutionTree_2, recording: SteerRecording): Promise<SteerRecorded>;
+    recordSteer(tree: ExecutionTree, recording: SteerRecording): Promise<SteerRecorded>;
 }
 
 // @public
@@ -1362,6 +1393,11 @@ export { SchemaSetup }
 // src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "savePauseAnswer".
 // src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "markPauseAnswerNotTaken".
 // src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "findPauseAnswersByTenantIdAndRootExecutionId".
+// src/stores/mongo-execution-stream.repository.ts - (ae-undocumented) Missing documentation for "ping".
+// src/stores/mongo-execution-stream.repository.ts - (ae-undocumented) Missing documentation for "appendBatch".
+// src/stores/mongo-execution-stream.repository.ts - (ae-undocumented) Missing documentation for "readAfter".
+// src/stores/mongo-execution-stream.repository.ts - (ae-undocumented) Missing documentation for "deleteExpired".
+// src/stores/mongo-execution-stream.repository.ts - (ae-undocumented) Missing documentation for "watchTree".
 // src/stores/mongo-execution-tree.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/stores/mongo-execution-tree.repository.ts - (ae-undocumented) Missing documentation for "saveIfAbsentInTree".
 // src/stores/mongo-execution-tree.repository.ts - (ae-undocumented) Missing documentation for "findByIdInTree".

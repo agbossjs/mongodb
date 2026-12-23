@@ -11,6 +11,7 @@ import {
   MongoExecutionAuditLogRepository,
   MongoExecutionLeaseRepository,
   MongoExecutionRecordRepository,
+  MongoExecutionStreamRepository,
   MongoExecutionTreeRepository,
   MongoMeshRequestRepository,
   MongoA2ATaskRepository,
@@ -107,6 +108,12 @@ storeConformance({
       ),
       capabilities: [StoreCapability.WatchQueued],
     },
+    // agbossjs/agboss#1613: the execution streams, the sequence kept by the head's transaction
+    executionStream: mongoStore(
+      database,
+      (connection, seam) =>
+        new MongoExecutionStreamRepository(connection, seam.clock, new RecordingLogger()),
+    ),
     costLedger: mongoStore(database, (connection) => new MongoCostLedgerRepository(connection)),
     executionHistory: mongoStore(
       database,

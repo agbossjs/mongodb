@@ -155,6 +155,18 @@ const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescr
     index("by_owner", ascending("tenantId", "ownerId")),
     index("by_execution", ascending("executionId")),
   ],
+  // agbossjs/agboss#1613 (schema 4): the sweep of expired heads, and an erasure's keys; the events are read and trimmed by tree and sequence
+  [Collections.ExecutionStreamHeads]: () => [
+    index("by_expiry", ascending("expiresAt"), false, { expiresAt: { $type: "date" } }),
+    index("by_owner", ascending("tenantId", "ownerId")),
+    index("by_thread", ascending("tenantId", "threadId")),
+    index("by_root", ascending("rootExecutionId")),
+  ],
+  [Collections.ExecutionStreamEvents]: () => [
+    index("by_tree", ascending("tenantId", "rootExecutionId", "seq"), true),
+    index("by_owner", ascending("tenantId", "ownerId")),
+    index("by_thread", ascending("tenantId", "threadId")),
+  ],
   [Collections.ChildExecutionQueue]: () => [
     index("by_claim", { status: 1, depth: -1, queuedAt: 1 }),
     index("by_tree", ascending("tenantId", "rootExecutionId")),

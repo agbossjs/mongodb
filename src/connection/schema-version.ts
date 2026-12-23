@@ -61,6 +61,13 @@ export const MIGRATIONS: readonly MongoMigration[] = [
     safety: MigrationSafety.OnlineSafe,
     minReaderVersion: 2,
   },
+  // 0.1.4 (agbossjs/agboss#1613): the execution streams' two collections and their indexes, new: the previous build never meets them
+  {
+    version: 4,
+    name: "execution_streams",
+    safety: MigrationSafety.OnlineSafe,
+    minReaderVersion: 3,
+  },
 ];
 
 /** The baseline a database made before the version document named its baseline holds: 0.1.1's. */

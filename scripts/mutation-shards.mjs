@@ -109,6 +109,18 @@ export const SHARDS = {
     tests: [CONFORMANCE, "tests/stores/root-queue*.test.ts"],
     contracts: ["rootExecutionQueue"],
   },
+  // the execution streams (agbossjs/agboss#1613): one gapless sequence per tree however many instances append (the head read and
+  // written in the append's transaction), the ring buffer's trim and first sequence, the erased tree refused on write and on read,
+  // the sweep of an ended tree's expired stream, and the instance's shared change stream
+  "execution-stream": {
+    mutate: [
+      "src/stores/mongo-execution-stream.repository.ts",
+      "src/stores/execution-stream/*.ts",
+      "src/stores/erasure/holds-data.ts",
+    ],
+    tests: [CONFORMANCE, "tests/stores/execution-stream*.test.ts"],
+    contracts: ["executionStream"],
+  },
   // the child queue's watch (agbossjs/agboss#777, #1088, #1345): its change stream, the cursors it
   // knows of, the close that kills them, and the client it runs on
   "queue-watch": {

@@ -14,6 +14,7 @@ import {
   MongoExecutionHistoryRepository,
   MongoExecutionLeaseRepository,
   MongoExecutionRecordRepository,
+  MongoExecutionStreamRepository,
   MongoExecutionTreeRepository,
   MongoFencedEffectRepository,
   MongoMeshRequestRepository,
@@ -90,6 +91,11 @@ async function worldOf(database: TestDatabase, seam: StoreInstanceContext): Prom
         connection,
         seam.clock,
         seam.application,
+        new RecordingLogger(),
+      ),
+      executionStreams: new MongoExecutionStreamRepository(
+        connection,
+        seam.clock,
         new RecordingLogger(),
       ),
       rootQueue: new MongoRootExecutionQueueRepository(
