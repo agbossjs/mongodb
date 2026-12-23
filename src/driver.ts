@@ -8,9 +8,11 @@ import {
   type SchemaSetup,
   type StorageMigration,
   type StorageMigrationOptions,
+  type StorageSchemaReport,
 } from "@agboss/core/stores";
 import { settingsOfResolved, timeoutSettingsOf } from "./connection/driver-settings.js";
 import { migrateMongodb } from "./connection/migrate.js";
+import { inspectedMongoSchema } from "./connection/schema-report.js";
 import { MongoConnection } from "./connection/mongodb-connection.js";
 import type { MongoTransactionReadConcern } from "./connection/concerns.js";
 import { MONGODB_STORES } from "./stores/bundles.js";
@@ -44,6 +46,10 @@ export async function migrateWithDriver(
   resolved: ResolvedSettings,
   options: StorageMigrationOptions,
 ): Promise<StorageMigration> {
+  // `agboss migrate db` reads the schema first and refuses a step the instances must stop for under `--online-only`, and
+  // lists the pending steps on `--dry-run`, before it calls here (ADR-0044); a dry run called directly applies nothing too
+  if (options.dryRun === true)
+    return { applied: (await inspectWithDriver(resolved)).pending.map((step) => step.name) };
   const settings = settingsOfResolved(resolved);
   const report = await migrateMongodb({
     url: settings.url,
@@ -51,6 +57,23 @@ export async function migrateWithDriver(
     allowLiveLeases: options.allowLiveLeases,
   });
   return { applied: report.applied.map((migration) => migration.name) };
+}
+
+/**
+ * What the database's schema is, read without changing it (agbossjs/agboss#1624): `agboss db status` and the gate of
+ * `agboss db migrate` — the version, the steps applied and pending with their safety, the live leases and instances.
+ */
+export async function inspectWithDriver(resolved: ResolvedSettings): Promise<StorageSchemaReport> {
+  const settings = settingsOfResolved(resolved);
+  const connection = new MongoConnection({
+    url: settings.url,
+    ...(settings.database === undefined ? {} : { database: settings.database }),
+  });
+  try {
+    return await inspectedMongoSchema(connection.db);
+  } finally {
+    await connection.client.close();
+  }
 }
 
 /**
@@ -85,5 +108,6 @@ export function MongoDriver(options: MongoDriverOptions): DatabaseDriver {
       MongoRateLimitRepository,
     ],
     migrate: migrateWithDriver,
+    inspectSchema: inspectWithDriver,
   });
 }

@@ -234,9 +234,10 @@ export const SHARDS = {
       "src/connection/schema-version.ts",
       "src/connection/collections.ts",
       "src/connection/live-leases.ts",
+      "src/connection/schema-report.ts",
     ],
     tests: [
-      "tests/integration/{schema,schema-edges,schema-version,schema-version-edges,live-leases,migrate-on-start-leases}.test.ts",
+      "tests/integration/{schema,schema-edges,schema-version,schema-version-edges,schema-report.integration,live-leases,migrate-on-start-leases}.test.ts",
       "tests/connection/schema-*.test.ts",
       "tests/cli/*.test.ts",
     ],

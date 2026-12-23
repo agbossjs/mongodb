@@ -1,3 +1,4 @@
+import { MigrationSafety } from "@agboss/core/stores";
 import type { Db } from "mongodb";
 import { z } from "zod";
 import { MongoSchemaMissingError, MongoSchemaTooNewError } from "../errors.js";
@@ -25,6 +26,10 @@ import { ensureSchema, existingCollectionsOf, requireSimpleCollation } from "./s
 export interface MongoMigration {
   readonly version: number;
   readonly name: string;
+  /** Whether the previous build (N-1) goes on reading and writing while the step is applied (agbossjs/agboss#1617, ADR-0044): an annotation missing is `StopRequired`. */
+  readonly safety: MigrationSafety;
+  /** The least schema version an N-1 build must expect to coexist while the step is applied. */
+  readonly minReaderVersion: number;
 }
 
 /** The name of the baseline this package ships: the version document of a database it made names it. */
@@ -39,9 +44,16 @@ export const BASELINE = "baseline_0_1_2";
  * ahead.
  */
 export const MIGRATIONS: readonly MongoMigration[] = [
-  { version: 1, name: BASELINE },
+  // the baseline makes every collection: a database that has none is new, and no old build reads it
+  { version: 1, name: BASELINE, safety: MigrationSafety.StopRequired, minReaderVersion: 1 },
   // 0.1.3 (agbossjs/agboss#1520): the index `by_pause_id` of `agboss_pauses`, a listing's pause id
-  { version: 2, name: "pauses_by_pause_id" },
+  // an index build is additive: the 0.1.2 build neither reads nor needs it (expand)
+  {
+    version: 2,
+    name: "pauses_by_pause_id",
+    safety: MigrationSafety.OnlineSafe,
+    minReaderVersion: 1,
+  },
 ];
 
 /** The baseline a database made before the version document named its baseline holds: 0.1.1's. */
