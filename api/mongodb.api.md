@@ -624,6 +624,8 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
     // (undocumented)
     append(record: NewTurn, context?: StatusContext): Promise<Turn>;
     // (undocumented)
+    readonly appendIfRunAbsent: ExecutionRecordRepository["appendIfRunAbsent"];
+    // (undocumented)
     before(tenantId: string, threadId: string, turnId: string, limit: number): Promise<Turn[]>;
     readonly bindActorKeyring: (keyring: ActorKeyring | undefined) => void;
     readonly builds: BuildStore;
@@ -658,6 +660,8 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
     markPauseAnswerNotTaken(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
     // (undocumented)
     ping(): Promise<void>;
+    // (undocumented)
+    readonly pruneThreadTurns: ExecutionRecordRepository["pruneThreadTurns"];
     // (undocumented)
     savePauseAnswer(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
     // (undocumented)
@@ -1289,6 +1293,8 @@ export { SchemaSetup }
 // src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "hasThread".
 // src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "threadOwner".
 // src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "append".
+// src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "appendIfRunAbsent".
+// src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "pruneThreadTurns".
 // src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "complete".
 // src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "completeIfStatus".
 // src/stores/mongo-execution-record.repository.ts - (ae-undocumented) Missing documentation for "completeUnlessInterrupted".
