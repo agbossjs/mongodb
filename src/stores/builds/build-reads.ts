@@ -46,6 +46,8 @@ export abstract class MongoBuildReads extends MongoBuildResting {
           buildId: beat.buildId,
           snapshotHash: beat.snapshotHash,
           beatAt: beat.at,
+          // an `Api` instance keeps its build's snapshot alive but is no worker (#1614); a beat that says nothing is a worker's
+          isWorker: beat.isWorker !== false,
         },
       },
       { upsert: true },
@@ -63,7 +65,8 @@ export abstract class MongoBuildReads extends MongoBuildResting {
   ): Promise<readonly LiveBuild[]> => {
     const alive = await this.#instances
       .aggregate([
-        { $match: { application, beatAt: { $gte: since } } },
+        // a document written before `isWorker` existed has none: a worker's
+        { $match: { application, beatAt: { $gte: since }, isWorker: { $ne: false } } },
         { $group: { _id: "$buildId", instances: { $sum: 1 } } },
       ])
       .toArray();

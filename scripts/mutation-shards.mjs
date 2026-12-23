@@ -138,13 +138,17 @@ export const SHARDS = {
     mutate: [
       "src/stores/mongo-execution-record.repository.ts",
       "src/stores/records/record-writes.ts",
+      "src/stores/records/record-append-once.ts",
+      "src/stores/records/record-prune.ts",
+      "src/stores/status-trim.ts",
       "src/stores/records/record-interrupt.ts",
       "src/stores/records/record-threads.ts",
       "src/stores/records/record-idle.ts",
     ],
     tests: [
       CONFORMANCE,
-      "tests/stores/{execution-record*,minted-thread,pause-answer-instants}.test.ts",
+      "tests/stores/{execution-record*,record-append-once*,minted-thread,pause-answer-instants}.test.ts",
+      "tests/contracts/thread-pruning.test.ts",
     ],
     contracts: ["executionRecord"],
   },

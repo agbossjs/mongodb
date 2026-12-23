@@ -34,15 +34,20 @@ const RunOf = z.object({ tenantId: z.string(), runId: z.string().nullish() });
  * A write to a thread's record is its activity (what a memory's `ttl` counts from, #1303), and
  * locks the thread's document for the transaction: a sweep of the thread conflicts with it.
  */
-async function touched(
+export async function touched(
   db: Db,
   session: ClientSession,
   thread: { readonly tenantId: string; readonly threadId: string },
   now: Date,
+  lock?: { readonly isChecked: true },
 ): Promise<boolean> {
   const done = await threadsOf(db).updateOne(
     { _id: idOf(thread.tenantId, thread.threadId), isSwept: false },
-    { $set: { lastActiveAt: now } },
+    // `appendChecks` is a write that always changes the document (a `lastActiveAt` of the same millisecond may not): two
+    // appends that check a run's record at once conflict on it, and the loser runs again on a snapshot that holds the winner's
+    lock === undefined
+      ? { $set: { lastActiveAt: now } }
+      : { $set: { lastActiveAt: now }, $inc: { appendChecks: 1 } },
     { session },
   );
   return done.matchedCount === 1;
@@ -58,24 +63,44 @@ export async function appendRecord(
   record: NewTurn,
   write: { readonly now: Date; readonly context?: StatusContext | undefined },
 ): Promise<Turn> {
-  const { now } = write;
-  const stored: Turn = { ...record, id: randomUUID(), createdAt: now.toISOString() };
+  const stored = storedTurnOf(record, write.now);
   const seq = await nextSequence(connection.db, Collections.ExecutionRecords);
-  const { id, createdAt, ...fields } = stored;
   await connection.inTransaction(async ({ db, session }) => {
-    if (!(await touched(db, session, stored, now)))
+    if (!(await touched(db, session, stored, write.now)))
       throw new Error("the thread was swept: its owner restarts it by creating it again");
-    await db
-      .collection<RecordDocument>(Collections.ExecutionRecords)
-      .insertOne({ ...fields, _id: id, seq, createdAt: new Date(createdAt) }, { session });
-    await appendRecordStatus(db, session, stored, {
-      status: stored.status,
-      context: write.context,
-      at: now,
-    });
-    await mirroredStatus(db, session, stored, stored.status);
+    await insertedIn(db, session, stored, { seq, ...write });
   });
   return stored;
+}
+
+/** The record a new turn becomes: a new id and the `Clock`'s time. */
+export const storedTurnOf = (record: NewTurn, now: Date): Turn => ({
+  ...record,
+  id: randomUUID(),
+  createdAt: now.toISOString(),
+});
+
+/** The record's document, its status-history document and its build mirror, in the caller's transaction. */
+export async function insertedIn(
+  db: Db,
+  session: ClientSession,
+  stored: Turn,
+  write: {
+    readonly seq: number;
+    readonly now: Date;
+    readonly context?: StatusContext | undefined;
+  },
+): Promise<void> {
+  const { id, createdAt, ...fields } = stored;
+  await db
+    .collection<RecordDocument>(Collections.ExecutionRecords)
+    .insertOne({ ...fields, _id: id, seq: write.seq, createdAt: new Date(createdAt) }, { session });
+  await appendRecordStatus(db, session, stored, {
+    status: stored.status,
+    context: write.context,
+    at: write.now,
+  });
+  await mirroredStatus(db, session, stored, stored.status);
 }
 
 /**

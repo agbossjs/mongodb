@@ -33,11 +33,15 @@ import * as memories from "./records/record-memory.js";
 import * as reads from "./records/record-reads.js";
 import { deleteIdleThreads, type IdleResume } from "./records/record-idle.js";
 import * as threads from "./records/record-threads.js";
+import { appendRecordIfRunAbsent } from "./records/record-append-once.js";
+import { pruneThread } from "./records/record-prune.js";
 import * as writes from "./records/record-writes.js";
 import { forgottenStatus, historyOf } from "./status-log.js";
 import type { DataMap } from "@agboss/core";
 import { EXECUTION_RECORD_DATA_MAP } from "./erasure/data-maps-records.js";
 import { erasingBy } from "./erasure/erase-by-map.js";
+
+type PruneArguments = Parameters<ExecutionRecordRepository["pruneThreadTurns"]>;
 
 /** How many minted ids a new thread tries before it gives up (agbossjs/agboss#550). */
 const MINTED_THREAD_TRIES = 100;
@@ -128,6 +132,18 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
   }
   append(record: NewTurn, context?: StatusContext): Promise<Turn> {
     return writes.appendRecord(this.connection, record, { now: this.clock.now(), context });
+  }
+  appendIfRunAbsent(
+    record: NewTurn,
+    context?: StatusContext,
+  ): ReturnType<ExecutionRecordRepository["appendIfRunAbsent"]> {
+    return appendRecordIfRunAbsent(this.connection, record, { now: this.clock.now(), context });
+  }
+  pruneThreadTurns(
+    ...[tenantId, threadId, keepLatest, compactions = [], isPinned]: PruneArguments
+  ): Promise<number> {
+    const options = { compactions, ...(isPinned === undefined ? {} : { isPinned }) };
+    return pruneThread(this.connection, { tenantId, threadId }, keepLatest, options);
   }
   async complete(id: string, outcome: TurnOutcome, context?: StatusContext): Promise<void> {
     await writes.completeRecord(this.connection, id, outcome, { now: this.clock.now(), context });
