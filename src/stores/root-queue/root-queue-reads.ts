@@ -75,7 +75,8 @@ export async function codecBlockedOf(
       queue.countDocuments({ ...CLAIMABLE, $nor: [unreadFilter(codecs)], ...behindFilter(head) }),
     ),
   );
-  const rows = await queue.find(unread).sort(CLAIM_ORDER).limit(limit).toArray();
+  // a limit of 0 is no limit to the server: it asks for the count alone
+  const rows = limit === 0 ? [] : await queue.find(unread).sort(CLAIM_ORDER).limit(limit).toArray();
   return {
     count: (await queue.countDocuments(unread)) + waiting.reduce((sum, n) => sum + n, 0),
     rows: rows.map(rootOf),

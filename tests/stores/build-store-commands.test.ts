@@ -422,11 +422,28 @@ describe("the reads of the build store", () => {
       {
         $set: {
           ...{ application: "desk", instanceId: "i-1", buildId: "b-1" },
-          ...{ snapshotHash: "h-1", beatAt: 10 },
+          ...{ snapshotHash: "h-1", beatAt: 10, isWorker: true },
         },
       },
       { upsert: true },
     ]);
+  });
+
+  it("a beat of an `Api` instance is written as no worker's (agbossjs/agboss#1614)", async () => {
+    const world = fakeWorld({
+      [`${Collections.Builds}.findOne`]: [
+        { buildId: "b-1", snapshotHash: "h-1", buildSequence: 3 },
+      ],
+    });
+
+    await world.store.heartbeatBuild({
+      ...{ application: "desk", instanceId: "i-2", buildId: "b-1", snapshotHash: "h-1", at: 10 },
+      isWorker: false,
+    });
+
+    expect(world.of(Collections.BuildInstances, "updateOne")[0]?.args[1]).toMatchObject({
+      $set: { instanceId: "i-2", isWorker: false },
+    });
   });
 
   it("an instance retires by its id", async () => {
@@ -437,6 +454,27 @@ describe("the reads of the build store", () => {
     expect(world.of(Collections.BuildInstances, "deleteOne")[0]?.args).toStrictEqual([
       { _id: idOf("desk", "i-1") },
     ]);
+  });
+
+  it("the builds of ended trees are forgotten by their ids in the session, the number removed told; of no tree nothing is sent", async () => {
+    const world = fakeWorld({
+      [`${Collections.ExecutionBuilds}.deleteMany`]: [{ deletedCount: 2 }],
+    });
+
+    expect(
+      await world.store.forgetExecutionBuilds([
+        { tenantId: "t", rootExecutionId: "r-1" },
+        { tenantId: "t", rootExecutionId: "r-2" },
+      ]),
+    ).toBe(2);
+    expect(world.of(Collections.ExecutionBuilds, "deleteMany")[0]?.args).toStrictEqual([
+      { _id: { $in: [idOf("t", "r-1"), idOf("t", "r-2")] } },
+      { session: SESSION },
+    ]);
+
+    const none = fakeWorld();
+    expect(await none.store.forgetExecutionBuilds([])).toBe(0);
+    expect(none.calls).toStrictEqual([]);
   });
 
   it("counts the live instances by build since the cutoff and lists their builds by rank", async () => {
@@ -450,7 +488,7 @@ describe("the reads of the build store", () => {
     ]);
     expect(world.of(Collections.BuildInstances, "aggregate")[0]?.args).toStrictEqual([
       [
-        { $match: { application: "desk", beatAt: { $gte: 50 } } },
+        { $match: { application: "desk", beatAt: { $gte: 50 }, isWorker: { $ne: false } } },
         { $group: { _id: "$buildId", instances: { $sum: 1 } } },
       ],
     ]);

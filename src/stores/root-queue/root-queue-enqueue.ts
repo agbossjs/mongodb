@@ -2,14 +2,14 @@ import type { EnqueueRootOutcome, QueuedRootExecution } from "@agboss/core";
 import type { ClientSession, Collection, Db } from "mongodb";
 import { Collections } from "../../connection/collections.js";
 import type { MongoConnection } from "../../connection/mongodb-connection.js";
-import { isErasedIn } from "../erasure/erasure-guard.js";
+import { isErasedLeavingNone } from "../erasure/erasure-guard.js";
 import { DUPLICATE_KEY, hasCode, treeIdOf } from "../keys.js";
 import { fencesOf } from "../tree-fence.js";
 import { documentOf, rootOf, type RootDocument } from "./root-queue-documents.js";
 
 /**
  * Saving a root into the queue (agbossjs/agboss#1614, ADR-0045): the erasure, replay and business-key checks and the insert, in one
- * transaction. The tree's fence document is written first (`isErasedIn`), so an erasure and this save cannot both commit; a
+ * transaction. The tree's fence document is written first (`isErasedLeavingNone`), so an erasure and this save cannot both commit; a
  * business key is unique per tenant by a partial unique index, so two saves of one key at once end in a duplicate key and the loser
  * runs again on the winner's row.
  */
@@ -76,7 +76,12 @@ async function savedIn(
   root: QueuedRootExecution,
   now: Date,
 ): Promise<EnqueueRootOutcome> {
-  if (await isErasedIn(db, session, { tenantId: root.tenantId, rootExecutionId: root.executionId }))
+  if (
+    await isErasedLeavingNone(db, session, {
+      tenantId: root.tenantId,
+      rootExecutionId: root.executionId,
+    })
+  )
     return { kind: "erased" };
   const document = documentOf(root);
   const same = await queueOf(db).findOne({ _id: document._id }, { session });

@@ -18,14 +18,13 @@ export async function trimmedStatus(
   db: Db,
   thread: Thread,
   since: Date,
-  session?: ClientSession,
+  session: ClientSession,
 ): Promise<number> {
-  const options = session === undefined ? {} : { session };
   const kept = await db
     .collection<TransitionDocument>(Collections.ThreadStatusTransitions)
     .findOne(
       { tenantId: thread.tenantId, threadId: thread.threadId, at: { $lt: since } },
-      { ...options, sort: { seq: -1 }, projection: { seq: 1 } },
+      { session, sort: { seq: -1 }, projection: { seq: 1 } },
     );
   if (kept === null) return 0;
   const { seq } = z.object({ seq: z.number().int() }).parse(kept);
@@ -33,7 +32,7 @@ export async function trimmedStatus(
     .collection<TransitionDocument>(Collections.ThreadStatusTransitions)
     .deleteMany(
       { tenantId: thread.tenantId, threadId: thread.threadId, seq: { $lt: seq } },
-      options,
+      { session },
     );
   return removed.deletedCount;
 }
