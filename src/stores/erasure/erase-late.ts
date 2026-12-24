@@ -1,5 +1,5 @@
 import { LogLevel, type Clock, type Logger } from "@agboss/core";
-import type { Db } from "mongodb";
+import type { Db, Document } from "mongodb";
 import { z } from "zod";
 import { Collections } from "../../connection/collections.js";
 import type { MongoConnection } from "../../connection/mongodb-connection.js";
@@ -82,7 +82,8 @@ export async function finishedRootQueue(
       .toArray();
   let count = 0;
   for await (const ids of erasedAmong(db, read)) {
-    const { deleted, tombstoned } = await erasedRoots(db, { _id: { $in: [...ids] } });
+    const ofErasedTrees: Document = { _id: { $in: [...ids] } };
+    const { deleted, tombstoned } = await erasedRoots(db, ofErasedTrees);
     count += deleted + tombstoned;
   }
   return told(logger, clock, {

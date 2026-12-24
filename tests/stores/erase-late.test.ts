@@ -121,7 +121,7 @@ async function plantedErased(count: number): Promise<void> {
 
 const rootsOf = async (name: string): Promise<unknown[]> =>
   (await collectionOf(name).find().sort({ _id: 1 }).toArray()).map(
-    (found) => found["rootExecutionId"],
+    (found) => found.rootExecutionId,
   );
 const streamRoots = async () => ({
   heads: await rootsOf(Collections.ExecutionStreamHeads),
