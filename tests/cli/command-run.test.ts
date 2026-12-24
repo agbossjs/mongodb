@@ -37,6 +37,7 @@ describe("agbossjs/mongodb#99: a run that reaches the server prints what it did"
     expect(first.lines).toEqual([
       `applied 0001_baseline_0_1_2 (${database})`,
       `applied 0002_pauses_by_pause_id (${database})`,
+      `applied 0003_root_execution_queue (${database})`,
     ]);
     first.lines.forEach((line, index) => {
       expect(line).toMatch(

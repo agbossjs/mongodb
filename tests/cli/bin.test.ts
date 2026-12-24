@@ -2,12 +2,19 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { promisify } from "node:util";
 import { afterAll, describe, expect, it } from "vitest";
+import { MIGRATIONS, SCHEMA_VERSION } from "../../src/connection/schema-version.js";
 import { dropDatabase } from "../support/database.js";
 import { freshDatabaseName, REPLICA_SET_URL } from "../support/server.js";
 
 const run = promisify(execFile);
 const BIN = new URL("../../bin/agboss-mongodb.js", import.meta.url).pathname;
 const BUILT = new URL("../../dist/cli.js", import.meta.url).pathname;
+
+/** What a first migration of a database prints: a line for every migration of the package, in order. */
+const appliedTo = (name: string): string =>
+  MIGRATIONS.map(
+    (one) => `applied ${String(one.version).padStart(4, "0")}_${one.name} (${name})\n`,
+  ).join("");
 
 const database = freshDatabaseName();
 const [fromEnv, fromFlag] = [freshDatabaseName(), freshDatabaseName()];
@@ -38,10 +45,10 @@ describe("agbossjs/agboss#891 AC1: the agboss-mongodb bin (a Kubernetes Job)", (
       (error: unknown) => error,
     );
 
-    expect(first.stdout).toBe(
-      `applied 0001_baseline_0_1_2 (${database})\napplied 0002_pauses_by_pause_id (${database})\n`,
+    expect(first.stdout).toBe(appliedTo(database));
+    expect(second.stdout).toBe(
+      `nothing to apply: ${database} is at version ${String(SCHEMA_VERSION)}\n`,
     );
-    expect(second.stdout).toBe(`nothing to apply: ${database} is at version 2\n`);
     expect(usage).toMatchObject({
       code: 2,
       stderr: expect.stringContaining("usage: agboss-mongodb"),
@@ -55,12 +62,10 @@ describe("agbossjs/agboss#891 AC1: the agboss-mongodb bin (a Kubernetes Job)", (
     const byEnvAgain = await run("node", [BIN, "migrate"], { env });
     const byFlag = await run("node", [BIN, "migrate", `--database=${fromFlag}`], { env });
 
-    expect(byEnv.stdout).toBe(
-      `applied 0001_baseline_0_1_2 (${fromEnv})\napplied 0002_pauses_by_pause_id (${fromEnv})\n`,
+    expect(byEnv.stdout).toBe(appliedTo(fromEnv));
+    expect(byEnvAgain.stdout).toBe(
+      `nothing to apply: ${fromEnv} is at version ${String(SCHEMA_VERSION)}\n`,
     );
-    expect(byEnvAgain.stdout).toBe(`nothing to apply: ${fromEnv} is at version 2\n`);
-    expect(byFlag.stdout).toBe(
-      `applied 0001_baseline_0_1_2 (${fromFlag})\napplied 0002_pauses_by_pause_id (${fromFlag})\n`,
-    );
+    expect(byFlag.stdout).toBe(appliedTo(fromFlag));
   });
 });
