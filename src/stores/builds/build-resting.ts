@@ -115,6 +115,14 @@ export abstract class MongoBuildResting
             { status: { $in: [ExecutionRecordStatus.Queued, ExecutionRecordStatus.Running] } },
             { session },
           ),
+        // and so do the roots of the durable queue: a build proves itself fit for a waiting root by that snapshot
+        await db
+          .collection(Collections.RootExecutionQueue)
+          .distinct(
+            "snapshotHash",
+            { status: { $in: [ExecutionRecordStatus.Queued, ExecutionRecordStatus.Running] } },
+            { session },
+          ),
       ];
       const named = new Set(
         hashes.flat().filter((hash): hash is string => typeof hash === "string"),

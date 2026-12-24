@@ -9,4 +9,4 @@ save is one transaction (the erased check, the replay and business-key checks, t
 partial unique index); a claim is one `findOneAndUpdate` of the longest-waiting row the build may start, or — when the worker reads
 only some payload codecs — the first row no unread head of its thread holds back; completions, requeues and withdrawals are filtered
 on the claim's status; `watchQueued` is a change stream on the collection. An erasure deletes a root with no business key and
-tombstones a keyed one. `MongoDriver` provides it. Run `agboss-mongodb migrate` before the first start of 0.1.4.
+tombstones a keyed one. The snapshot sweep keeps the snapshot a queued or running root names. `MongoDriver` provides it. Run `agboss-mongodb migrate` before the first start of 0.1.4.
