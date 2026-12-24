@@ -1239,6 +1239,7 @@ export interface PollDocumentFields {
     pollClaimToken: string | null;
     // (undocumented)
     pollConsecutiveFailures: number | null;
+    refusedCandidateIds: string[] | null;
     shiftedHoldEpoch: number | null;
 }
 
