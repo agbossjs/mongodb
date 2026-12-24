@@ -63,9 +63,20 @@ const StoredCall = z.strictObject({
 
 const CallDocument = z.object({ record: z.unknown() });
 
+const ErasedCall = z.object({ record: z.null() });
+
+/** Whether an erasure took the document's record. */
+export const isErasedCall = (found: unknown): boolean => ErasedCall.safeParse(found).success;
+
 /** The record a document keeps. */
 export const callRecordOf = (found: unknown): OutboundCallRecord =>
   StoredCall.parse(CallDocument.parse(found).record);
+
+/**
+ * A document an erasure left its record (agbossjs/agboss#1471: a tombstone keeps the key and the state, its `record` is
+ * `null`): the filter of a listing and of a move, which have nothing to read or to change in an erased one.
+ */
+export const NOT_ERASED_CALL = { record: { $not: { $type: "null" } } } as const;
 
 /** The `_id` of `key`'s intent. */
 export const callIdOf = (key: EffectKey): string => idOf(effectKeyIdentityOf(key));
@@ -111,6 +122,7 @@ export function moveOf(
   return {
     filter: {
       _id,
+      ...NOT_ERASED_CALL,
       status: from.status,
       attemptOwner: from.attemptOwner,
       ...(from.attempt === undefined ? {} : { attempt: from.attempt }),

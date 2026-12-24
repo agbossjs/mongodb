@@ -30,6 +30,7 @@ import { leaseStateIn } from "./outbound-calls/lease-state.js";
 import {
   callIdOf,
   callRecordOf,
+  NOT_ERASED_CALL,
   type AsRead,
   type Change,
   type ChangeAt,
@@ -187,7 +188,7 @@ export class MongoOutboundCallRepository extends OutboundCallRepository {
     tenantId: string,
     rootExecutionId: string,
   ): Promise<readonly OutboundCallRecord[]> {
-    return this.#where({ tenantId, rootExecutionId });
+    return this.#where({ tenantId, rootExecutionId, ...NOT_ERASED_CALL });
   }
 
   /**
@@ -202,7 +203,7 @@ export class MongoOutboundCallRepository extends OutboundCallRepository {
     const limit = pageLimitOf(query.limit);
     const from = cursor === undefined ? 0 : seqOfCursor(cursor);
     const found = await this.#calls
-      .find({ tenantId, status, seq: { $gt: from } })
+      .find({ tenantId, status, seq: { $gt: from }, ...NOT_ERASED_CALL })
       .sort({ seq: 1 })
       .limit(limit + 1)
       .toArray();

@@ -2,6 +2,7 @@
  * The lookup of an outbound call's or an effect's document after a rotation of the idempotency secret
  * (agbossjs/agboss#1317d), as the client sends it (a fake collection, no server).
  */
+import { EffectErasedError } from "@agboss/core";
 import { effectKeyIdentityOf } from "@agboss/core/stores";
 import { effectKeyForTesting } from "@agboss/core/testing/contracts";
 import { describe, expect, it } from "vitest";
@@ -45,6 +46,21 @@ describe("previousIdOf", () => {
     expect(
       previousIdOf(keyOf({ previousBusinessKey: "digest-old", withoutFingerprint: true })),
     ).toBeUndefined();
+  });
+});
+
+describe("an erased call (agbossjs/agboss#1471)", () => {
+  it("is refused by its own key and by the previous digest's, before anything is compared", async () => {
+    const answering = (...answers: (object | null)[]) =>
+      ({ findOne: () => Promise.resolve(answers.shift() ?? null) }) as never;
+    const erased = { _id: "erased", record: null };
+
+    await expect(foundOf(answering(erased), rotated(), SESSION)).rejects.toBeInstanceOf(
+      EffectErasedError,
+    );
+    await expect(foundOf(answering(null, erased), rotated(), SESSION)).rejects.toBeInstanceOf(
+      EffectErasedError,
+    );
   });
 });
 

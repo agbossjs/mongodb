@@ -1,15 +1,16 @@
+import { EffectErasedError } from "@agboss/core";
 import type { EffectKey } from "@agboss/core/stores";
 import type { ClientSession, Collection } from "mongodb";
 import type { MongoTransaction } from "../../connection/transaction.js";
 import { lockKeys } from "../fence.js";
 import { idsOf } from "../key-entry.js";
 import { idOf } from "../keys.js";
-import type { OutboundCallDocument } from "./outbound-call-documents.js";
+import { isErasedCall, type OutboundCallDocument } from "./outbound-call-documents.js";
 
 /**
  * The document of `key`: by its step, or by its tenant, name and business key — and after a
  * rotation of the idempotency secret (agbossjs/agboss#1317d) by the digest the previous secret made
- * of that business key. `null` when there is none.
+ * of that business key. `null` when there is none; an erased one is refused with `EffectErasedError`.
  */
 export async function foundOf(
   calls: Collection<OutboundCallDocument>,
@@ -18,7 +19,10 @@ export async function foundOf(
 ): Promise<OutboundCallDocument | null> {
   for (const _id of idsOf(key)) {
     const found = await calls.findOne({ _id }, { session });
-    if (found !== null) return found;
+    if (found === null) continue;
+    // an erased call keeps its key and no record: refused before any comparison (agbossjs/agboss#1471)
+    if (isErasedCall(found)) throw new EffectErasedError();
+    return found;
   }
   return null;
 }

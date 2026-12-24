@@ -3,7 +3,7 @@
  * business key's lock with its time and expiry, the stored result looked up by the key's identity and
  * after a rotation of the idempotency secret by the previous digest's.
  */
-import { IdempotencyRunStatus, StoreClock, StoreTimeSource } from "@agboss/core";
+import { EffectErasedError, IdempotencyRunStatus, StoreClock, StoreTimeSource } from "@agboss/core";
 import { effectKeyIdentityOf } from "@agboss/core/stores";
 import { VirtualClock } from "@agboss/core/testing";
 import { effectKeyForTesting } from "@agboss/core/testing/contracts";
@@ -135,6 +135,21 @@ describe("a fenced effect on a business key", () => {
     await store.runOnce(keyOf(), () => ({ ok: true }));
 
     expect(resultsFinds(log)).toHaveLength(1);
+  });
+});
+
+describe("the replay of an erased result (agbossjs/agboss#1471)", () => {
+  it("is EffectErasedError, the work never run again", async () => {
+    const { store } = storeOn([{ ...REPLAY, result: null }]);
+    const ran: string[] = [];
+
+    const replay = store.runOnce(keyOf(), () => {
+      ran.push("again");
+      return { ok: true };
+    });
+
+    await expect(replay).rejects.toBeInstanceOf(EffectErasedError);
+    expect(ran).toEqual([]);
   });
 });
 
