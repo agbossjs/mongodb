@@ -14,6 +14,7 @@ import type { EndedTree, ExecutionTree } from "@agboss/core/stores";
 import { MongoConnection } from "../connection/mongodb-connection.js";
 import { EXECUTION_STREAM_DATA_MAP } from "./erasure/data-maps-queue.js";
 import { erasingBy } from "./erasure/erase-by-map.js";
+import { finishedStreams } from "./erasure/erase-late.js";
 import { holdsDataByMap } from "./erasure/holds-data.js";
 import { appendedBatch } from "./execution-stream/stream-append.js";
 import { readAfterIn } from "./execution-stream/stream-reads.js";
@@ -55,8 +56,8 @@ export class MongoExecutionStreamRepository extends ExecutionStreamRepository {
 
   constructor(
     private readonly connection: MongoConnection,
-    clock: Clock,
-    logger: Logger,
+    private readonly clock: Clock,
+    private readonly logger: Logger,
   ) {
     super();
     this.#watches = new MongoStreamWatches(connection, clock, logger);
@@ -99,8 +100,10 @@ export class MongoExecutionStreamRepository extends ExecutionStreamRepository {
     return readAfterIn(this.connection, tree, afterSequence, limit);
   }
 
-  deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number> {
-    return deletedExpired(this.connection, cutoff, isEnded);
+  /** The sweep: first what an older version's erasure left here (`erase-late.ts`), whatever the cutoff; then the expired streams. */
+  async deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number> {
+    const late = await finishedStreams(this.connection, this.logger, this.clock);
+    return late + (await deletedExpired(this.connection, cutoff, isEnded));
   }
 
   override watchTree(tree: ExecutionTree, onChanged: () => void): Promise<ExecutionStreamWatch> {

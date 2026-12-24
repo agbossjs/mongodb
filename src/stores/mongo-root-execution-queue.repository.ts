@@ -17,6 +17,7 @@ import type { Collection, Filter } from "mongodb";
 import { Collections } from "../connection/collections.js";
 import { MongoConnection } from "../connection/mongodb-connection.js";
 import { ROOT_EXECUTION_QUEUE_DATA_MAP } from "./erasure/data-maps-queue.js";
+import { finishedRootQueue } from "./erasure/erase-late.js";
 import { holdsDataByMap } from "./erasure/holds-data.js";
 import { erasedRootQueue } from "./root-queue/root-queue-erase.js";
 import { claimedRoot } from "./root-queue/root-queue-claim.js";
@@ -161,7 +162,9 @@ export class MongoRootExecutionQueueRepository extends RootExecutionQueueReposit
     return runningPageOf(this.#queue, limit, after);
   }
 
+  /** The sweep: first what an older version's erasure left here (`erase-late.ts`), whatever the cutoff; then the expired roots. */
   async deleteExpiredBefore(cutoff: Date): Promise<number> {
+    const late = await finishedRootQueue(this.connection, this.logger, this.clock);
     const removed = await this.#queue.deleteMany({
       endedAt: { $type: "date", $lt: cutoff },
       $or: [
@@ -169,7 +172,7 @@ export class MongoRootExecutionQueueRepository extends RootExecutionQueueReposit
         { idempotencyExpiresAt: { $type: "date", $lte: cutoff } },
       ],
     });
-    return removed.deletedCount;
+    return late + removed.deletedCount;
   }
 
   countByStatus(): Promise<RootExecutionQueueCounts> {
