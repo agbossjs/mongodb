@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { Collections } from "../../src/index.js";
 import { erasedWithChildren, CHILDREN } from "../../src/stores/erasure/erase-children.js";
 import { isStartBlocked } from "../../src/stores/erasure/erasure-blocks.js";
-import { assertNotErased } from "../../src/stores/erasure/erasure-guard.js";
+import { assertNotErased, isErasedLeavingNone } from "../../src/stores/erasure/erasure-guard.js";
 import { jobOf } from "../../src/stores/erasure/erasure-job-documents.js";
 import { notedThreadOwner } from "../../src/stores/erasure/thread-owners.js";
 import { idOf, treeIdOf } from "../../src/stores/keys.js";
@@ -84,6 +84,46 @@ describe("the guard of a payload write", () => {
         ),
       ).resolves.toBeUndefined();
     }
+  });
+});
+
+describe("the guard of a write that is no claim", () => {
+  const TREE = { tenantId: "t", rootExecutionId: "r" };
+
+  it("deletes the fence it had to make, in the session, and reads the erasure after it", async () => {
+    const world = recordingDb({
+      [`${Collections.TreeFences}.updateOne`]: [{ upsertedCount: 1 }],
+    });
+
+    expect(await isErasedLeavingNone(world.db as never, SESSION as never, TREE)).toBe(false);
+
+    expect(
+      world.of(Collections.TreeFences).map(({ method, args }) => [method, args]),
+    ).toStrictEqual([
+      [
+        "updateOne",
+        [
+          { _id: treeIdOf("t", "r") },
+          [...seedStages(TREE), COUNT_CHECK],
+          { upsert: true, session: SESSION },
+        ],
+      ],
+      ["deleteOne", [{ _id: treeIdOf("t", "r") }, { session: SESSION }]],
+      ["findOne", [{ _id: treeIdOf("t", "r") }, { session: SESSION, projection: { erasedAt: 1 } }]],
+    ]);
+  });
+
+  it.each([
+    [{ erasedAt: new Date(5) }, true],
+    [{ erasedAt: null }, false],
+  ])("keeps a fence that was there and says what it says: %o", async (fence, expected) => {
+    const world = recordingDb({
+      [`${Collections.TreeFences}.updateOne`]: [{ upsertedCount: 0 }],
+      [`${Collections.TreeFences}.findOne`]: [fence],
+    });
+
+    expect(await isErasedLeavingNone(world.db as never, SESSION as never, TREE)).toBe(expected);
+    expect(world.of(Collections.TreeFences, "deleteOne")).toStrictEqual([]);
   });
 });
 
