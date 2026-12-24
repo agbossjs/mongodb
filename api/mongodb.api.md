@@ -699,7 +699,6 @@ export class MongoExecutionStreamRepository extends ExecutionStreamRepository {
     // (undocumented)
     appendBatch(tree: ExecutionStreamTreeKey, events: readonly Omit<SequencedExecutionEvent, "sequence">[], options: ExecutionStreamAppendOptions): Promise<number>;
     static readonly dataMap: DataMap;
-    // (undocumented)
     deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number>;
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     holdsDataOf(tree: {
@@ -1018,7 +1017,6 @@ export class MongoRootExecutionQueueRepository extends RootExecutionQueueReposit
     // (undocumented)
     countByStatus(): Promise<RootExecutionQueueCounts>;
     static readonly dataMap: DataMap;
-    // (undocumented)
     deleteExpiredBefore(cutoff: Date): Promise<number>;
     // (undocumented)
     enqueue(root: QueuedRootExecution): Promise<EnqueueRootOutcome>;
@@ -1397,7 +1395,6 @@ export { SchemaSetup }
 // src/stores/mongo-execution-stream.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/stores/mongo-execution-stream.repository.ts - (ae-undocumented) Missing documentation for "appendBatch".
 // src/stores/mongo-execution-stream.repository.ts - (ae-undocumented) Missing documentation for "readAfter".
-// src/stores/mongo-execution-stream.repository.ts - (ae-undocumented) Missing documentation for "deleteExpired".
 // src/stores/mongo-execution-stream.repository.ts - (ae-undocumented) Missing documentation for "watchTree".
 // src/stores/mongo-execution-tree.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/stores/mongo-execution-tree.repository.ts - (ae-undocumented) Missing documentation for "saveIfAbsentInTree".
@@ -1464,7 +1461,6 @@ export { SchemaSetup }
 // src/stores/mongo-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "withdrawQueuedByExecutionId".
 // src/stores/mongo-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "releasePinnedBuildForExperiment".
 // src/stores/mongo-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "findRunningByStatus".
-// src/stores/mongo-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "deleteExpiredBefore".
 // src/stores/mongo-root-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "countByStatus".
 // src/stores/mongo-steer-leases.repository.ts - (ae-undocumented) Missing documentation for "recordSteer".
 // src/stores/mongo-steer-leases.repository.ts - (ae-undocumented) Missing documentation for "pendingSteerOf".
