@@ -55,7 +55,12 @@ export async function migrateMongodb(
       signal: options.signal,
       allowLiveLeases: options.allowLiveLeases,
     });
-    return { database: connection.db.databaseName, applied, version: SCHEMA_VERSION };
+    return {
+      database: connection.db.databaseName,
+      // the report names a step; its safety is `inspectSchema`'s to tell
+      applied: applied.map(({ version, name }) => ({ version, name })),
+      version: SCHEMA_VERSION,
+    };
   } finally {
     await connection.client.close();
   }
