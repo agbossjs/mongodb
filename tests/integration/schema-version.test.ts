@@ -24,6 +24,7 @@ const STEPS = [
   { version: 1, name: "baseline_0_1_2" },
   { version: 2, name: "pauses_by_pause_id" },
   { version: 3, name: "root_execution_queue" },
+  { version: 4, name: "execution_streams" },
 ];
 
 const made: string[] = [];
