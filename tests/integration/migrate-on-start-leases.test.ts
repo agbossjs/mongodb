@@ -38,8 +38,8 @@ afterAll(async () => {
 });
 
 /**
- * A database at version 0: every step is pending on it, the baseline with them, which is the package's one step that is not
- * online-safe — so the live leases are looked at. Nothing but a test writes that version.
+ * A database at version 0: every step is pending on it, the baseline with them, and it is not online-safe — so the
+ * live leases are looked at. Nothing but a test writes that version.
  */
 const STOPPING = 0;
 
@@ -234,17 +234,6 @@ describe("#1260: a start that migrates and the live leases", () => {
 
   it("no migration pending: a restart with a live lease starts at once", async () => {
     const database = await databaseAt(SCHEMA_VERSION);
-    await leasedFor(database, HOUR);
-    const clock = new QuickClock();
-
-    await startOn(database, clock);
-
-    expect(await versionOf(database)).toBe(SCHEMA_VERSION);
-    expect(clock.polls).toBe(0);
-  });
-
-  it("only online-safe steps pending: a rolling restart migrates beside the old pod's live lease, with no wait", async () => {
-    const database = await databaseAt(SCHEMA_VERSION - 1);
     await leasedFor(database, HOUR);
     const clock = new QuickClock();
 

@@ -1,7 +1,7 @@
 /**
  * agbossjs/agboss#1624, #1617 (ADR-0044) — what `inspectSchema` says of a database, read and never changed: a new one is
- * `uninitialized`, a migrated one `current` with its steps and their safety, one a step behind `online-safe` (an index build
- * is additive: the previous build survives it) with the step pending, a newer one `too-new`, one with a collection gone or
+ * `uninitialized`, a migrated one `current` with its steps and their safety, one a step behind `stop-required` (a collection
+ * the previous build does not know) with the step pending, a newer one `too-new`, one with a collection gone or
  * no version document `incomplete`, another baseline `incompatible`; the live leases and instances are counted.
  */
 import { MongoClient, type Db } from "mongodb";
@@ -73,21 +73,31 @@ describe("inspectedMongoSchema", () => {
     expect(report.applied.map((step) => [step.version, step.name, step.safety])).toEqual([
       [1, "baseline_0_1_2", "stop-required"],
       [2, "pauses_by_pause_id", "online-safe"],
+<<<<<<< HEAD
       [3, "root_execution_queue", "online-safe"],
-      [4, "execution_streams", "online-safe"],
+      [4, "execution_streams", "stop-required"],
+=======
+      [3, "root_execution_queue", "stop-required"],
+>>>>>>> mg4-root-queue-014
     ]);
     expect(report.baseline).toBe("baseline_0_1_2");
   });
 
-  it("a database a step behind is online-safe while that step is an index build", async () => {
+  it("a database a step behind says what that step needs: a stop, for a collection the build before does not know", async () => {
     const database = await migrated();
     await setVersion(database, { version: SCHEMA_VERSION - 1 });
 
     const report = await reportOf(database);
 
+<<<<<<< HEAD
     expect(report.rollout).toBe("online-safe");
     expect(report.pending.map((step) => step.name)).toEqual(["execution_streams"]);
     expect(report.pending.map((step) => step.minReaderVersion)).toEqual([2]);
+=======
+    expect(report.rollout).toBe("stop-required");
+    expect(report.pending.map((step) => step.name)).toEqual(["root_execution_queue"]);
+    expect(report.pending.map((step) => step.minReaderVersion)).toEqual([SCHEMA_VERSION]);
+>>>>>>> mg4-root-queue-014
   });
 
   it("a database a newer package migrated is too-new", async () => {
@@ -142,8 +152,13 @@ describe("the driver's inspectSchema and a dry run", () => {
     const report = await driver.inspectSchema?.(resolved);
     const dry = await driver.migrate?.(resolved, { allowLiveLeases: false, dryRun: true });
 
+<<<<<<< HEAD
     expect(report?.rollout).toBe("online-safe");
     expect(dry).toEqual({ applied: ["execution_streams"] });
+=======
+    expect(report?.rollout).toBe("stop-required");
+    expect(dry).toEqual({ applied: ["root_execution_queue"] });
+>>>>>>> mg4-root-queue-014
     expect((await reportOf(database)).appliedVersion).toBe(SCHEMA_VERSION - 1);
   });
 });

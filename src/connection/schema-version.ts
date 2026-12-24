@@ -54,19 +54,21 @@ export const MIGRATIONS: readonly MongoMigration[] = [
     safety: MigrationSafety.OnlineSafe,
     minReaderVersion: 1,
   },
-  // 0.1.4 (agbossjs/agboss#1614): the durable root queue's collection and indexes, new: the previous build never meets it
+  // 0.1.4 (agbossjs/agboss#1614): the durable root queue's collection and indexes, new. The previous build is not correct
+  // beside it: its erasure does not reach the collection, its snapshot sweep does not see the queued roots
   {
     version: 3,
     name: "root_execution_queue",
-    safety: MigrationSafety.OnlineSafe,
-    minReaderVersion: 2,
+    safety: MigrationSafety.StopRequired,
+    minReaderVersion: 3,
   },
-  // 0.1.4 (agbossjs/agboss#1613): the execution streams' two collections and their indexes, new: the previous build never meets them
+  // 0.1.4 (agbossjs/agboss#1613): the execution streams' two collections and their indexes, new. The previous build is not
+  // correct beside them: its erasure does not reach them
   {
     version: 4,
     name: "execution_streams",
-    safety: MigrationSafety.OnlineSafe,
-    minReaderVersion: 2,
+    safety: MigrationSafety.StopRequired,
+    minReaderVersion: 4,
   },
 ];
 
@@ -84,10 +86,13 @@ export const SCHEMA_VERSION = MIGRATIONS.reduce(
  * `OnlineSafe`): only then are the live leases looked at — an online-safe step never waits for what is live, the previous
  * build is meant to go on. A database never migrated (no version) has none: no old instance runs on it.
  */
-function isStopping(from: number | undefined): boolean {
+export function isStopping(
+  from: number | undefined,
+  migrations: readonly MongoMigration[] = MIGRATIONS,
+): boolean {
   return (
     from !== undefined &&
-    MIGRATIONS.some((step) => step.version > from && step.safety !== MigrationSafety.OnlineSafe)
+    migrations.some((step) => step.version > from && step.safety !== MigrationSafety.OnlineSafe)
   );
 }
 
