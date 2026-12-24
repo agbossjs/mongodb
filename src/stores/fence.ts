@@ -158,3 +158,18 @@ export async function lockKey(
       { upsert: true, session },
     );
 }
+
+/**
+ * `lockKey` on each of `identities`, in one order whichever of them is the writer's own: while a secret is replaced a
+ * business key has two (agbossjs/agboss#1628), and what is unique under one of them is not unique for the key. A read of a
+ * document that is not there conflicts with nothing in MongoDB; these writes do, so what is looked up after them is there
+ * for good or the transaction runs again.
+ */
+export async function lockKeys(
+  db: Db,
+  session: ClientSession,
+  identities: readonly string[],
+  write: { readonly now: Date; readonly expiresAt: Date | null },
+): Promise<void> {
+  for (const identity of [...identities].sort()) await lockKey(db, session, identity, write);
+}

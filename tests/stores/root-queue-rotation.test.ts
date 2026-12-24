@@ -10,7 +10,7 @@ import { instanceConnection } from "../contracts/mongodb-store.js";
 import { TestApplicationContext } from "../support/application-context.js";
 import { testDatabase } from "../support/database.js";
 import { RecordingLogger } from "../support/recording-logger.js";
-import { gateCommits, ORDERS, Step } from "./rotation-support.js";
+import { digestsAt, gateCommits, NEIGHBOURS, Step } from "./rotation-support.js";
 
 /**
  * One root of one business key while its `idempotencySecret` is replaced instance by instance (agbossjs/agboss#1628): two
@@ -28,7 +28,7 @@ const queueOn = (connection: MongoConnection, instanceId: string) =>
 
 /** The root `executionId` under business key `order`, as an instance at `step` queues it. */
 const rootAt = (step: Step, executionId: string, order: string): QueuedRootExecution => {
-  const [current, previous] = step === Step.Prepared ? ["old", "new"] : ["new", "old"];
+  const own = digestsAt(step, order);
   return {
     tenantId: "default",
     executionId,
@@ -39,18 +39,23 @@ const rootAt = (step: Step, executionId: string, order: string): QueuedRootExecu
     payload: '{"input":{}}',
     tenantWeight: 1,
     queuedAt: new Date("2026-01-05T09:00:00.000Z"),
-    idempotencyKeyDigest: `${current}-${order}`,
-    previousKeyDigest: `${previous}-${order}`,
-    fingerprint: `${current}-print`,
-    previousFingerprint: `${previous}-print`,
+    idempotencyKeyDigest: own.businessKey,
+    fingerprint: `print-${own.businessKey}`,
+    ...(own.previousBusinessKey === undefined
+      ? {}
+      : {
+          previousKeyDigest: own.previousBusinessKey,
+          previousFingerprint: `print-${own.previousBusinessKey}`,
+        }),
   };
 };
 
 describe("a root of one business key from two steps of a new secret's rollout", () => {
-  it.each(ORDERS)(
+  it.each(NEIGHBOURS)(
     "at the same moment, the first stopped before its commit: one is queued (first: %s; then: %s)",
     async (one, other) => {
-      const order = one === Step.Prepared ? "race-1" : "race-2";
+      const at = NEIGHBOURS.findIndex((pair) => pair[0] === one && pair[1] === other);
+      const order = `race-${String(at)}`;
       const connections = await Promise.all([
         instanceConnection(database, "instance-1"),
         instanceConnection(database, "instance-2"),

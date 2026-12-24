@@ -16,7 +16,7 @@ import { Collections } from "../connection/collections.js";
 import { MongoConnection } from "../connection/mongodb-connection.js";
 import type { MongoTransaction } from "../connection/transaction.js";
 import { checkCancel } from "./cancel-fence.js";
-import { checkFence, lockKey } from "./fence.js";
+import { checkFence, lockKeys } from "./fence.js";
 import { idOf } from "./keys.js";
 import { fencedOrderKeysOf, inLocalOrder } from "./local-order.js";
 import {
@@ -24,7 +24,7 @@ import {
   resultDocumentOf,
   type ResultDocument,
 } from "./fenced-effects/result-documents.js";
-import { assertKeyAtEntry, previousIdOf } from "./key-entry.js";
+import { assertKeyAtEntry, idsOf } from "./key-entry.js";
 import type { DataMap } from "@agboss/core";
 import { FENCED_EFFECT_DATA_MAP } from "./erasure/data-maps-calls.js";
 import { erasingBy } from "./erasure/erase-by-map.js";
@@ -36,7 +36,8 @@ import { erasingBy } from "./erasure/erase-by-map.js";
  * #500: the key's name and business key (the core's checks, before any command), the lease
  * **locked by a write** and checked (held at the token, not released, live by the server's time —
  * else `ExecutionFencedError`), the scope's mark raised (`$max`; a higher one refuses), a business
- * key's identity locked (#508: no lease serializes its writers), the stored result (found →
+ * key's identity locked (#508: no lease serializes its writers; both of them while a secret is
+ * replaced, agbossjs/agboss#1628), the stored result (found →
  * `Replayed`), then the awaited `work(transaction)` and its result. Two instances on one key
  * conflict at the lease or the key's lock, before the work: the loser's transaction is run again by
  * the driver once the winner committed, and replays its result.
@@ -120,12 +121,12 @@ export class MongoFencedEffectRepository extends FencedEffectRepository {
   }
 
   /** The result stored under the key — or, after a rotation of the idempotency secret, under its previous digest. */
-  async #storedOf(key: EffectKey, id: string, session: ClientSession): Promise<unknown> {
-    const found = await this.#results.findOne({ _id: id }, { session });
-    const previous = previousIdOf(key);
-    return found !== null || previous === undefined
-      ? found
-      : this.#results.findOne({ _id: previous }, { session });
+  async #storedOf(key: EffectKey, session: ClientSession): Promise<unknown> {
+    for (const id of idsOf(key)) {
+      const found = await this.#results.findOne({ _id: id }, { session });
+      if (found !== null) return found;
+    }
+    return null;
   }
 
   async #effect<TResult>(
@@ -136,10 +137,9 @@ export class MongoFencedEffectRepository extends FencedEffectRepository {
     const { db, session } = transaction;
     const now = this.clock.now();
     await checkFence(db, session, key, this.clock);
-    const id = idOf(effectKeyIdentityOf(key));
     if (key.businessKey !== undefined)
-      await lockKey(db, session, id, { now, expiresAt: key.expiresAt });
-    const stored = await this.#storedOf(key, id, session);
+      await lockKeys(db, session, idsOf(key), { now, expiresAt: key.expiresAt });
+    const stored = await this.#storedOf(key, session);
     if (stored !== null) return replayOf(key, stored);
     // agbossjs/agboss#909, #1117: no stored result — a new effect after a durable cancel is refused
     await checkCancel(db, session, key);

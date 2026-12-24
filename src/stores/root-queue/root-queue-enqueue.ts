@@ -3,7 +3,8 @@ import type { ClientSession, Collection, Db } from "mongodb";
 import { Collections } from "../../connection/collections.js";
 import type { MongoConnection } from "../../connection/mongodb-connection.js";
 import { isErasedLeavingNone } from "../erasure/erasure-guard.js";
-import { DUPLICATE_KEY, hasCode, treeIdOf } from "../keys.js";
+import { lockKeys } from "../fence.js";
+import { DUPLICATE_KEY, hasCode, idOf, treeIdOf } from "../keys.js";
 import { fencesOf } from "../tree-fence.js";
 import { documentOf, rootOf, type RootDocument } from "./root-queue-documents.js";
 
@@ -69,6 +70,23 @@ async function keyedOutcome(
   return undefined;
 }
 
+/**
+ * While a secret is replaced (agbossjs/agboss#1628) the unique index orders the savers of one digest only: both digests of
+ * the root's key are locked before they are looked up, so of two instances that write under different secrets one queues the
+ * root and the other's transaction runs again and reads it. A key with one digest takes no lock; `now` is the locks' expiry.
+ */
+async function lockedKey(
+  db: Db,
+  session: ClientSession,
+  root: QueuedRootExecution,
+  now: Date,
+): Promise<void> {
+  const { tenantId, idempotencyKeyDigest: own, previousKeyDigest: previous } = root;
+  if (own === undefined || previous === undefined || own === previous) return;
+  const identities = [own, previous].map((digest) => idOf("root", tenantId, digest));
+  await lockKeys(db, session, identities, { now, expiresAt: now });
+}
+
 /** `root` saved as `Queued` unless its tree was erased or it is a replay; run inside a transaction. */
 async function savedIn(
   db: Db,
@@ -83,6 +101,7 @@ async function savedIn(
     })
   )
     return { kind: "erased" };
+  await lockedKey(db, session, root, now);
   const document = documentOf(root);
   const same = await queueOf(db).findOne({ _id: document._id }, { session });
   if (same !== null) {

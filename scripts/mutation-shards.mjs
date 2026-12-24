@@ -64,6 +64,7 @@ export const SHARDS = {
       "src/stores/mongo-outbound-call.repository.ts",
       "src/stores/outbound-calls/outbound-call-documents.ts",
       "src/stores/outbound-calls/outbound-call-lookup.ts",
+      "src/stores/outbound-calls/outbound-call-move.ts",
       "src/stores/outbound-call-pages.ts",
     ],
     tests: [CONFORMANCE, "tests/stores/{fenced-effect*,outbound-call*,result-document*}.test.ts"],
