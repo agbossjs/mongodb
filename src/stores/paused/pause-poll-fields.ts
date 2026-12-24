@@ -15,6 +15,8 @@ export interface PollDocumentFields {
   pollAttempts: number | null;
   pollConsecutiveFailures: number | null;
   lastPolledAt: Date | null;
+  /** The candidate ids earlier polls refused, oldest first (agbossjs/agboss#1569); a document written before them has none. */
+  refusedCandidateIds: string[] | null;
   /** The hold epoch the pause was last shifted for at a lift (#1458); `null`: never. */
   shiftedHoldEpoch: number | null;
 }
@@ -27,6 +29,7 @@ export const PollStored = z.object({
   pollAttempts: z.number().int().nullable().optional(),
   pollConsecutiveFailures: z.number().int().nullable().optional(),
   lastPolledAt: z.date().nullable().optional(),
+  refusedCandidateIds: z.array(z.string()).nullable().optional(),
   shiftedHoldEpoch: z.number().int().nullable().optional(),
 });
 
@@ -38,6 +41,8 @@ export const pollFieldsOf = (pause: PauseRecord): PollDocumentFields => ({
   pollAttempts: pause.pollAttempts ?? null,
   pollConsecutiveFailures: pause.pollConsecutiveFailures ?? null,
   lastPolledAt: pause.lastPolledAt ?? null,
+  refusedCandidateIds:
+    pause.refusedCandidateIds === undefined ? null : [...pause.refusedCandidateIds],
   shiftedHoldEpoch: pause.shiftedHoldEpoch ?? null,
 });
 
@@ -55,6 +60,7 @@ export function pollOverlayOf(
     ["pollAttempts", stored.pollAttempts],
     ["pollConsecutiveFailures", stored.pollConsecutiveFailures],
     ["lastPolledAt", iso(stored.lastPolledAt)],
+    ["refusedCandidateIds", stored.refusedCandidateIds],
     ["shiftedHoldEpoch", stored.shiftedHoldEpoch],
   ];
 }

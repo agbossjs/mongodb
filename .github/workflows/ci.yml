@@ -258,8 +258,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: reports/stryker-incremental-${{ matrix.shard }}.json
-          key: stryker-${{ matrix.shard }}-${{ hashFiles('stryker.config.mjs', 'scripts/mutation-shards.mjs', 'scripts/stryker-timeouts-ms.mjs', 'vitest.mutation.config.ts') }}-${{ github.sha }}
-          restore-keys: stryker-${{ matrix.shard }}-${{ hashFiles('stryker.config.mjs', 'scripts/mutation-shards.mjs', 'scripts/stryker-timeouts-ms.mjs', 'vitest.mutation.config.ts') }}-
+          key: stryker-${{ matrix.shard }}-${{ hashFiles('stryker.config.mjs', 'scripts/mutation-shards.mjs', 'scripts/mutation-shards-connection.mjs', 'scripts/stryker-timeouts-ms.mjs', 'vitest.mutation.config.ts') }}-${{ github.sha }}
+          restore-keys: stryker-${{ matrix.shard }}-${{ hashFiles('stryker.config.mjs', 'scripts/mutation-shards.mjs', 'scripts/mutation-shards-connection.mjs', 'scripts/stryker-timeouts-ms.mjs', 'vitest.mutation.config.ts') }}-
 
       # below the job's 120 minutes (a shard runs 45 to 95 of them), so a runaway one fails here and the
       # report below still uploads (agbossjs/mongodb#92)

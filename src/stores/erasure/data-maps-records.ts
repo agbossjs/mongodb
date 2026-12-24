@@ -138,7 +138,7 @@ export const PAUSED_EXECUTION_DATA_MAP: DataMap = {
         [Payload]: "record, closing, externalRef",
         [Identity]: "assignees, actorIds",
         [None]:
-          "_id, tenantId, pauseId, rootExecutionId, stepKey, seq, status, isSent, resolvedAt, target, expiresAt, remindAt, expiryBound, channel, reassignedTo, reassignedFrom, askedAt, noticeWrites, nextPollAt, pollClaimedUntil, pollClaimToken, pollAttempts, pollConsecutiveFailures, lastPolledAt, shiftedHoldEpoch",
+          "_id, tenantId, pauseId, rootExecutionId, stepKey, seq, status, isSent, resolvedAt, target, expiresAt, remindAt, expiryBound, channel, reassignedTo, reassignedFrom, askedAt, noticeWrites, nextPollAt, pollClaimedUntil, pollClaimToken, pollAttempts, pollConsecutiveFailures, lastPolledAt, refusedCandidateIds, shiftedHoldEpoch",
       },
       ["assignees", "record", "closing", "actorIds"],
     ),

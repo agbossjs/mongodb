@@ -37,7 +37,7 @@ const FOUND = {
   configHash: null,
 };
 
-function recording(found: object | null) {
+function recording(found: object | null, threads = 1) {
   const log: unknown[][] = [];
   const collection = (name: string) => ({
     findOne: (...args: unknown[]) => {
@@ -50,7 +50,7 @@ function recording(found: object | null) {
     },
     updateOne: (...args: unknown[]) => {
       log.push([name, "updateOne", ...args]);
-      return Promise.resolve({ matchedCount: 1 });
+      return Promise.resolve({ matchedCount: threads });
     },
     insertOne: (...args: unknown[]) => {
       log.push([name, "insertOne", ...args]);
@@ -124,5 +124,15 @@ describe("appendRecordIfRunAbsent", () => {
 
     expect(result.isNew).toBe(true);
     expect(methods(log)).not.toContain(`${Collections.ExecutionRecords}.findOne`);
+  });
+
+  it("a swept thread takes no record: refused, naming how it is restarted, and nothing is read or inserted", async () => {
+    const { connection, log } = recording(null, 0);
+
+    await expect(appendRecordIfRunAbsent(connection, NEW_TURN, { now: NOW })).rejects.toThrow(
+      "the thread was swept: its owner restarts it by creating it again",
+    );
+    expect(methods(log)).not.toContain(`${Collections.ExecutionRecords}.findOne`);
+    expect(methods(log)).not.toContain(`${Collections.ExecutionRecords}.insertOne`);
   });
 });
