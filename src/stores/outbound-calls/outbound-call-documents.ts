@@ -63,9 +63,20 @@ const StoredCall = z.strictObject({
 
 const CallDocument = z.object({ record: z.unknown() });
 
+const ErasedCall = z.object({ record: z.null() });
+
+/** Whether an erasure took the document's record. */
+export const isErasedCall = (found: unknown): boolean => ErasedCall.safeParse(found).success;
+
 /** The record a document keeps. */
 export const callRecordOf = (found: unknown): OutboundCallRecord =>
   StoredCall.parse(CallDocument.parse(found).record);
+
+/**
+ * A document an erasure left its record (agbossjs/agboss#1471: a tombstone keeps the key and the state, its `record` is
+ * `null`): the filter of a listing and of a move, which have nothing to read or to change in an erased one.
+ */
+export const NOT_ERASED_CALL = { record: { $not: { $type: "null" } } } as const;
 
 /** The `_id` of `key`'s intent. */
 export const callIdOf = (key: EffectKey): string => idOf(effectKeyIdentityOf(key));
@@ -90,7 +101,7 @@ export interface Change {
 export type ChangeAt = (now: Date) => Change;
 
 /**
- * The compare-and-set of `key`'s document: the filter — the status, attempt owner and, when given,
+ * The compare-and-set of `key`'s document — the one with `_id`, the key's own when none is given —: the filter — the status, attempt owner and, when given,
  * attempt the caller read — and the update that writes `change` under the key's lease and token (the
  * record's own fields, the fields it is found by, `expiresAt`; a move leaves out the last ending).
  */
@@ -98,6 +109,7 @@ export function moveOf(
   key: EffectKey,
   from: AsRead,
   change: Change,
+  _id = callIdOf(key),
 ): {
   readonly filter: Filter<OutboundCallDocument>;
   readonly update: UpdateFilter<OutboundCallDocument>;
@@ -109,7 +121,8 @@ export function moveOf(
   const unset = ENDING_FIELDS.filter((field) => !(field in set));
   return {
     filter: {
-      _id: callIdOf(key),
+      _id,
+      ...NOT_ERASED_CALL,
       status: from.status,
       attemptOwner: from.attemptOwner,
       ...(from.attempt === undefined ? {} : { attempt: from.attempt }),

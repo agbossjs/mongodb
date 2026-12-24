@@ -237,12 +237,16 @@ printing `nothing to apply`. A 0.1.1 database is refused with `MongoSchemaIncomp
 ### Why does migrate refuse while an execution lease is live?
 
 `@agboss/mongodb`'s `migrate` refuses while an execution lease is live, because a live lease means an
-old instance is still running work. With migrations pending on an already migrated database, a lease
+old instance is still running work, and a schema step that is not online-safe breaks it. With such a step
+pending on an already migrated database, a lease
 that is not released, finished or superseded and expires after the **server's** clock (`$$NOW`) stops
 the run: nothing is applied and `MongoLiveLeasesError` (`mongodb.live-leases`: `count`, up to 5 sorted
 `holders`) is thrown, exit code 1
 ([`src/connection/live-leases.ts`](https://github.com/agbossjs/mongodb/blob/main/src/connection/live-leases.ts)).
 
+- When every pending step is online-safe (`agboss db status` shows it), the leases are not looked at: run
+  `migrate` beside the running instances, then roll them forward without delay. An old instance keeps
+  running on the new schema, but one that restarts refuses it (`MongoSchemaTooNewError`).
 - Stop the old instances, let their leases lapse and run again — or pass `--allow-live-leases` /
   `allowLiveLeases: true` when you know none runs.
 - A database already at this version stays a no-op with exit 0, whatever is live.
@@ -261,7 +265,7 @@ pods need no right to change the schema:
 - one a newer `@agboss/mongodb` migrated is `MongoSchemaTooNewError`: deploy that version, migrations are
   not rolled back;
 - `schemaSetup: SchemaSetup.MigrateOnStart` migrates first, held to `migrate`'s rule (agbossjs/agboss#1104,
-  #1260): with migrations pending, the start waits for live leases to lapse — twice the longest time a
+  #1260): with a step pending that is not online-safe, the start waits for live leases to lapse — twice the longest time a
   live lease has left, at least one minute, at most ten, polled each second on the application's
   `Clock` ([`live-leases.ts`](https://github.com/agbossjs/mongodb/blob/main/src/connection/live-leases.ts)) — and fails with `MongoLiveLeasesError`
   if one is still live;
@@ -321,7 +325,9 @@ a 30 s lease renewed every quarter, each renewal bounded at 5 s, a 1 s safety ma
   [`transactionLifetimeLimitSeconds`](https://www.mongodb.com/docs/manual/reference/parameters/#mongodb-parameter-param.transactionLifetimeLimitSeconds)
   (60 s by default): keep it short — store a receipt, not a document.
 - **Sharded clusters** are accepted by the start check; the tests and the fault suite run on a replica
-  set only.
+  set only. Keep `MongoTransactionReadConcern.Snapshot`, the default, on one: with `Majority` each shard
+  has a snapshot of its own, so two instances that write under different secrets while an
+  `idempotencySecret` is replaced can both record one business key (agbossjs/agboss#1628).
 
 #### What happens when a fenced work runs long?
 

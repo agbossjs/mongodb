@@ -11,6 +11,7 @@ import {
   MongoExecutionAuditLogRepository,
   MongoExecutionLeaseRepository,
   MongoExecutionRecordRepository,
+  MongoExecutionStreamRepository,
   MongoExecutionTreeRepository,
   MongoMeshRequestRepository,
   MongoA2ATaskRepository,
@@ -18,6 +19,7 @@ import {
   MongoOutboundCallRepository,
   MongoPausedExecutionRepository,
   MongoRateLimitRepository,
+  MongoRootExecutionQueueRepository,
 } from "../../src/index.js";
 import { SHARDS } from "../../scripts/mutation-shards.mjs";
 import { emptyAll, testDatabase } from "../support/database.js";
@@ -92,6 +94,26 @@ storeConformance({
       ),
       capabilities: [StoreCapability.WatchQueued],
     },
+    // agbossjs/agboss#1614: the durable root queue, with the change-stream wake of `watchQueued`
+    rootExecutionQueue: {
+      ...mongoStore(
+        database,
+        (connection, seam) =>
+          new MongoRootExecutionQueueRepository(
+            connection,
+            seam.clock,
+            seam.application,
+            new RecordingLogger(),
+          ),
+      ),
+      capabilities: [StoreCapability.WatchQueued],
+    },
+    // agbossjs/agboss#1613: the execution streams, the sequence kept by the head's transaction
+    executionStream: mongoStore(
+      database,
+      (connection, seam) =>
+        new MongoExecutionStreamRepository(connection, seam.clock, new RecordingLogger()),
+    ),
     costLedger: mongoStore(database, (connection) => new MongoCostLedgerRepository(connection)),
     executionHistory: mongoStore(
       database,

@@ -150,6 +150,45 @@ describe("syncClusterLease", () => {
     });
   });
 
+  it("a reclaim under an immediate pause inherits its fence; a take that is none does not (agbossjs/agboss#1341c)", async () => {
+    const { leases } = await store();
+    for (const root of ["taken", "reclaimed"])
+      await leases.requestPause(tree(root), { mode: InterruptMode.Immediate });
+
+    await leases.syncClusterLease(lease("taken", 4), { isReclaim: false });
+    expect(await leases.syncClusterLease(lease("reclaimed", 4), { isReclaim: true })).toEqual({
+      outcome: ClusterLeaseSyncOutcome.Synced,
+    });
+
+    expect((await leases.pauseOf(tree("taken"))).fencedThroughToken).not.toBe(4);
+    expect((await leases.pauseOf(tree("reclaimed"))).fencedThroughToken).toBe(4);
+    expect(await leases.mirroredLeaseOf(tree("reclaimed"))).toMatchObject({ token: 4 });
+  });
+
+  it("a reclaim of a lease the document is ahead of, or of a retired one, raises no fence", async () => {
+    const { leases } = await store();
+    for (const [root, isRetired] of [
+      ["ahead", false],
+      ["over", true],
+    ] as const) {
+      await leases.syncClusterLease(lease(root, 5));
+      if (isRetired) await leases.endClusterLease(lease(root, 5), { isRetired });
+      await leases.requestPause(tree(root), { mode: InterruptMode.Immediate });
+    }
+    const before = (await leases.pauseOf(tree("over"))).fencedThroughToken;
+
+    expect(await leases.syncClusterLease(lease("ahead", 2), { isReclaim: true })).toEqual({
+      outcome: ClusterLeaseSyncOutcome.Behind,
+      rowToken: 5,
+    });
+    expect(await leases.syncClusterLease(lease("over", 9), { isReclaim: true })).toEqual({
+      outcome: ClusterLeaseSyncOutcome.Retired,
+    });
+
+    expect((await leases.pauseOf(tree("ahead"))).fencedThroughToken).toBe(5);
+    expect((await leases.pauseOf(tree("over"))).fencedThroughToken).toBe(before);
+  });
+
   it("of several syncs racing, the highest token wins whatever the order", async () => {
     const { leases } = await store();
     const tokens = [3, 1, 5, 2, 4];

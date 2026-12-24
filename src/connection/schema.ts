@@ -140,6 +140,33 @@ const INDEXES: Readonly<Partial<Record<CollectionName, () => readonly IndexDescr
     // an anonymisation reads the documents that name an actor by this (#1471): a multikey index on `actorIds`
     index("by_actor", ascending("tenantId", "actorIds")),
   ],
+  // agbossjs/agboss#1614 (schema 3): the claim's order, a business key unique per tenant (a cleared key is `null`, no entry), the
+  // withdrawal of a thread, an experiment's release, the retention sweep, and an erasure's keys
+  [Collections.RootExecutionQueue]: () => [
+    index("by_claim", ascending("status", "queuedAt", "executionId")),
+    index("by_key", ascending("tenantId", "idempotencyKeyDigest"), true, {
+      idempotencyKeyDigest: { $type: "string" },
+    }),
+    index("by_thread", ascending("tenantId", "threadId", "status", "queuedAt")),
+    index("by_experiment", ascending("experimentId", "status"), false, {
+      experimentId: { $type: "string" },
+    }),
+    index("by_ended", ascending("endedAt"), false, { endedAt: { $type: "date" } }),
+    index("by_owner", ascending("tenantId", "ownerId")),
+    index("by_execution", ascending("executionId")),
+  ],
+  // agbossjs/agboss#1613 (schema 4): the sweep of expired heads, and an erasure's keys; the events are read and trimmed by tree and sequence
+  [Collections.ExecutionStreamHeads]: () => [
+    index("by_expiry", ascending("expiresAt"), false, { expiresAt: { $type: "date" } }),
+    index("by_owner", ascending("tenantId", "ownerId")),
+    index("by_thread", ascending("tenantId", "threadId")),
+    index("by_root", ascending("rootExecutionId")),
+  ],
+  [Collections.ExecutionStreamEvents]: () => [
+    index("by_tree", ascending("tenantId", "rootExecutionId", "seq"), true),
+    index("by_owner", ascending("tenantId", "ownerId")),
+    index("by_thread", ascending("tenantId", "threadId")),
+  ],
   [Collections.ChildExecutionQueue]: () => [
     index("by_claim", { status: 1, depth: -1, queuedAt: 1 }),
     index("by_tree", ascending("tenantId", "rootExecutionId")),

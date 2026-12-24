@@ -38,9 +38,9 @@ async function start(application: new () => object): Promise<App> {
 
 describe("agbossjs/agboss#891 AC3: the store bundles", () => {
   it("AC3: MONGODB_STORES lists every store once; the durable ones leave out the coordination and fencing stores", () => {
-    expect(new Set(MONGODB_STORES).size).toBe(15);
+    expect(new Set(MONGODB_STORES).size).toBe(17);
     expect(MONGODB_STORES).toEqual(expect.arrayContaining([...MONGODB_DURABLE_STORES]));
-    expect(MONGODB_DURABLE_STORES).toHaveLength(10);
+    expect(MONGODB_DURABLE_STORES).toHaveLength(12);
     expect(MONGODB_DURABLE_STORES).not.toEqual(
       expect.arrayContaining([MongoExecutionLeaseRepository]),
     );

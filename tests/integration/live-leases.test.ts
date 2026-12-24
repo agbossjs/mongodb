@@ -1,6 +1,6 @@
 /**
  * agbossjs/agboss#1104 (ADR-0034) — a schema upgrade is stop every old instance, migrate, then
- * deploy, and `migrate` enforces what it can see: with migrations pending on a migrated database, an
+ * deploy, unless every pending step is online-safe, and `migrate` enforces what it can see: with another step pending on a migrated database, an
  * execution lease live on the server's clock refuses the run (`MongoLiveLeasesError`, the count and
  * up to 5 holders), nothing applied, unless `allowLiveLeases`. A database at this package's version
  * stays a no-op whatever is live. A start with `SchemaSetup.MigrateOnStart` is held to the same rule
@@ -25,6 +25,13 @@ const made: string[] = [];
 afterAll(async () => {
   for (const database of made) await dropDatabase(database);
 });
+
+/**
+ * A database at version 0: every step is pending on it, the baseline with them, and it is not online-safe — so the
+ * live leases are looked at. Nothing but a test writes that version.
+ */
+const STOPPING = 0;
+const EVERY_VERSION = MIGRATIONS.map((step) => step.version);
 
 const HOUR = 3_600_000;
 
@@ -96,7 +103,7 @@ const migrate = (database: string, allowLiveLeases?: boolean) =>
 
 describe("agbossjs/agboss#1104: migrate refuses while an execution lease is live", () => {
   it("an older schema and a live lease: MongoLiveLeasesError with the count and the holders, nothing applied", async () => {
-    const database = await databaseAt(SCHEMA_VERSION - 1);
+    const database = await databaseAt(STOPPING);
     await leased(database, { root: "a" }, { root: "b", holder: "instance-2" }, { root: "c" });
 
     const refused = migrate(database);
@@ -108,16 +115,16 @@ describe("agbossjs/agboss#1104: migrate refuses while an execution lease is live
       holders: ["instance-1", "instance-2"],
     });
     await expect(refused).rejects.toThrow(/stop every old instance/u);
-    expect(await versionOf(database)).toBe(SCHEMA_VERSION - 1);
+    expect(await versionOf(database)).toBe(STOPPING);
   });
 
   it("allowLiveLeases: true migrates anyway", async () => {
-    const database = await databaseAt(SCHEMA_VERSION - 1);
+    const database = await databaseAt(STOPPING);
     await leased(database, { root: "a" });
 
     const report = await migrate(database, true);
 
-    expect(report.applied.map((one) => one.version)).toEqual([SCHEMA_VERSION]);
+    expect(report.applied.map((one) => one.version)).toEqual(EVERY_VERSION);
     expect(await versionOf(database)).toBe(SCHEMA_VERSION);
   });
 
@@ -154,16 +161,16 @@ describe("agbossjs/agboss#1104: migrate refuses while an execution lease is live
       },
     ],
   ] as const)("a lease that is %s is not live", async (_name, lease) => {
-    const database = await databaseAt(SCHEMA_VERSION - 1);
+    const database = await databaseAt(STOPPING);
     await leased(database, lease);
 
     const report = await migrate(database);
 
-    expect(report.applied.map((one) => one.version)).toEqual([SCHEMA_VERSION]);
+    expect(report.applied.map((one) => one.version)).toEqual(EVERY_VERSION);
   });
 
   it("the holders are at most 5, sorted; the count is all of them", async () => {
-    const database = await databaseAt(SCHEMA_VERSION - 1);
+    const database = await databaseAt(STOPPING);
     await leased(
       database,
       ...["g", "f", "e", "d", "c", "b", "a"].map((id) => ({
@@ -179,7 +186,7 @@ describe("agbossjs/agboss#1104: migrate refuses while an execution lease is live
   });
 
   it("a 0.1.0 document (leaseEpoch, no token) that is live counts", async () => {
-    const database = await databaseAt(SCHEMA_VERSION - 1);
+    const database = await databaseAt(STOPPING);
     await onDatabase(database, (db) =>
       db
         .collection<{ _id: string } & Record<string, unknown>>(Collections.ExecutionLeases)
@@ -196,7 +203,7 @@ describe("agbossjs/agboss#1104: migrate refuses while an execution lease is live
   });
 
   it("a start with SchemaSetup.MigrateOnStart over a live lease is refused too (#1260), nothing applied", async () => {
-    const database = await databaseAt(SCHEMA_VERSION - 1);
+    const database = await databaseAt(STOPPING);
     await leased(database, { root: "a" });
     // a clock whose sleeps end at once: the start's wait is over without the minutes
     const clock = new (class extends VirtualClock {
@@ -215,6 +222,6 @@ describe("agbossjs/agboss#1104: migrate refuses while an execution lease is live
       await connection.onDestroy();
     }
 
-    expect(await versionOf(database)).toBe(SCHEMA_VERSION - 1);
+    expect(await versionOf(database)).toBe(STOPPING);
   });
 });

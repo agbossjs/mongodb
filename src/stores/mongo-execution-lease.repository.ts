@@ -27,7 +27,7 @@ import {
 import { MongoErasureLeases } from "./mongo-erasure-leases.repository.js";
 import { storeNowOf } from "./store-time.js";
 import { claimedWithKeys } from "./erasure/erasure-claim.js";
-import { fencesOf } from "./tree-fence.js";
+import { inheritFence } from "./tree-fence.js";
 import type { DataMap } from "@agboss/core";
 import { EXECUTION_LEASE_DATA_MAP, LEASE_ERASED_MID_PHASE } from "./erasure/data-maps-trees.js";
 import { erasingBy } from "./erasure/erase-by-map.js";
@@ -204,24 +204,7 @@ export class MongoExecutionLeaseRepository extends MongoErasureLeases {
         );
       if (reclaimed === null) return undefined;
       const lease = leaseOf(reclaimed, duration, held);
-      await fencesOf(db).updateOne(
-        {
-          _id: treeIdOf(held.tenantId, held.rootExecutionId),
-          // an Immediate pause or a framework hold (`raisedFenceOnReclaim` of the core's SQLite store)
-          $or: [
-            { isExternallyPaused: true, externalPauseMode: "immediate" },
-            { holdReason: { $type: "string" } },
-          ],
-        },
-        [
-          {
-            $set: {
-              fencedThroughToken: { $max: [{ $ifNull: ["$fencedThroughToken", 0] }, lease.token] },
-            },
-          },
-        ],
-        { session },
-      );
+      await inheritFence(db, session, held, lease.token);
       return lease;
     });
   }

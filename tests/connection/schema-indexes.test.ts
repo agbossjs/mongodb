@@ -183,6 +183,35 @@ const EXPECTED: Readonly<Record<string, readonly Expected[]>> = {
     },
     { name: "by_tree", key: up("tenantId", "rootExecutionId") },
   ],
+  [Collections.RootExecutionQueue]: [
+    { name: "by_claim", key: up("status", "queuedAt", "executionId") },
+    {
+      name: "by_key",
+      key: up("tenantId", "idempotencyKeyDigest"),
+      unique: true,
+      partial: { idempotencyKeyDigest: { $type: "string" } },
+    },
+    { name: "by_thread", key: up("tenantId", "threadId", "status", "queuedAt") },
+    {
+      name: "by_experiment",
+      key: up("experimentId", "status"),
+      partial: { experimentId: { $type: "string" } },
+    },
+    { name: "by_ended", key: up("endedAt"), partial: { endedAt: { $type: "date" } } },
+    { name: "by_owner", key: up("tenantId", "ownerId") },
+    { name: "by_execution", key: up("executionId") },
+  ],
+  [Collections.ExecutionStreamHeads]: [
+    { name: "by_expiry", key: up("expiresAt"), partial: { expiresAt: { $type: "date" } } },
+    { name: "by_owner", key: up("tenantId", "ownerId") },
+    { name: "by_thread", key: up("tenantId", "threadId") },
+    { name: "by_root", key: up("rootExecutionId") },
+  ],
+  [Collections.ExecutionStreamEvents]: [
+    { name: "by_tree", key: up("tenantId", "rootExecutionId", "seq"), unique: true },
+    { name: "by_owner", key: up("tenantId", "ownerId") },
+    { name: "by_thread", key: up("tenantId", "threadId") },
+  ],
   [Collections.ExecutionHistory]: [
     { name: "by_actor", key: up("tenantId", "actorIds") },
     { name: "by_execution", key: up("executionId", "startedMs") },

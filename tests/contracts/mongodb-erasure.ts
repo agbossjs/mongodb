@@ -14,13 +14,16 @@ import {
   MongoExecutionHistoryRepository,
   MongoExecutionLeaseRepository,
   MongoExecutionRecordRepository,
+  MongoExecutionStreamRepository,
   MongoExecutionTreeRepository,
   MongoFencedEffectRepository,
   MongoMeshRequestRepository,
   MongoOutboundCallRepository,
   MongoPausedExecutionRepository,
+  MongoRootExecutionQueueRepository,
   type MongoConnection,
 } from "../../src/index.js";
+import { holdSnapshotSweep } from "../support/held-snapshot-sweep.js";
 import { RecordingLogger } from "../support/recording-logger.js";
 import { emptyAll, type TestDatabase } from "../support/database.js";
 import { Collections } from "../../src/connection/collections.js";
@@ -91,8 +94,26 @@ async function worldOf(database: TestDatabase, seam: StoreInstanceContext): Prom
         seam.application,
         new RecordingLogger(),
       ),
+      executionStreams: new MongoExecutionStreamRepository(
+        connection,
+        seam.clock,
+        new RecordingLogger(),
+      ),
+      rootQueue: new MongoRootExecutionQueueRepository(
+        connection,
+        seam.clock,
+        seam.application,
+        new RecordingLogger(),
+      ),
       fencedEffects: new MongoFencedEffectRepository(connection, seam.storeClock),
       outboundCalls: new MongoOutboundCallRepository(connection, seam.storeClock),
+    },
+    // a sweep held open for the core's case of a root queued beside it (agbossjs/agboss#1628); a pin before that case ignores it
+    ...{
+      snapshotSweep: {
+        hold: (application: string, since: number) =>
+          holdSnapshotSweep(connection, application, since),
+      },
     },
     rawRows: () => rawRowsOf(connection),
   };

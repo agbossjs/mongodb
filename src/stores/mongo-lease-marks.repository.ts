@@ -17,10 +17,11 @@ import {
   type ClusterLeaseMirror,
   type CancelRequestArgs,
   type ClusterLeaseSync,
+  type ClusterLeaseTake,
   type ExecutionTree,
   type MirroredLease,
 } from "@agboss/core/stores";
-import type { Collection } from "mongodb";
+import type { ClientSession, Collection, Db } from "mongodb";
 import { z } from "zod";
 import { Collections } from "../connection/collections.js";
 import { MongoConnection } from "../connection/mongodb-connection.js";
@@ -31,6 +32,7 @@ import type { LeaseDocument } from "./lease-documents.js";
 import { liftPause, markPause, markStop, marked } from "./lease-marks.js";
 import { marksOf, pauseMarksOf } from "./lease-mark-reads.js";
 import { literal } from "./store-time.js";
+import { inheritFence } from "./tree-fence.js";
 
 const Mirror = z.object({
   holderInstanceId: z.string(),
@@ -38,6 +40,40 @@ const Mirror = z.object({
   released: z.boolean(),
   finished: z.boolean(),
 });
+
+/** The one upsert that writes the cluster's `lease` into its tree's document; a document it may not write over is a duplicate `_id`. */
+async function mirrored(
+  db: Db,
+  lease: ExecutionLease,
+  options: { readonly session?: ClientSession },
+): Promise<void> {
+  await db.collection<LeaseDocument>(Collections.ExecutionLeases).updateOne(
+    {
+      _id: treeIdOf(lease.tenantId, lease.rootExecutionId),
+      finished: false,
+      $or: [
+        { token: { $lt: lease.token } },
+        { token: lease.token, holderInstanceId: lease.holderInstanceId, released: false },
+      ],
+    },
+    [
+      {
+        $set: {
+          tenantId: literal(lease.tenantId),
+          rootExecutionId: literal(lease.rootExecutionId),
+          holderInstanceId: literal(lease.holderInstanceId),
+          token: lease.token,
+          expiresAt: CLUSTER_LEASE_EXPIRY,
+          released: false,
+          yielded: false,
+          superseded: false,
+          finished: false,
+        },
+      },
+    ],
+    { upsert: true, ...options },
+  );
+}
 
 /**
  * The part of the lease store that keeps the tree's marks and mirrors a cluster's lease (agbossjs/agboss#1321e,
@@ -130,42 +166,23 @@ export abstract class MongoLeaseMarks
   /**
    * Writes the cluster's lease into the tree's document in ONE atomic upsert (#1321e, D6): only
    * above the document's token, or at it for the same holder not yet released; never over a retired
-   * (`finished`) document. The marks and the fence are not touched. A document the filter does not
-   * match makes the upsert's insert a duplicate `_id`: `Retired` when it is finished, else `Behind`.
+   * (`finished`) document. The marks are not touched: they are on the tree's fence document. A holder's reclaim
+   * (`take.isReclaim`) inherits the fence of an `Immediate` pause or a hold, both documents in one transaction as in
+   * `reclaim` (#1341c). A document the filter does not match makes the upsert's insert a duplicate `_id`: `Retired`
+   * when it is finished, else `Behind`, and no fence is raised.
    */
-  syncClusterLease(lease: ExecutionLease): Promise<ClusterLeaseSync> {
-    return settled("syncClusterLease", () => this.#sync(lease));
+  syncClusterLease(lease: ExecutionLease, take?: ClusterLeaseTake): Promise<ClusterLeaseSync> {
+    return settled("syncClusterLease", () => this.#sync(lease, take?.isReclaim === true));
   }
 
-  async #sync(lease: ExecutionLease): Promise<ClusterLeaseSync> {
-    const id = treeIdOf(lease.tenantId, lease.rootExecutionId);
+  async #sync(lease: ExecutionLease, isReclaim: boolean): Promise<ClusterLeaseSync> {
     try {
-      await this.leases.updateOne(
-        {
-          _id: id,
-          finished: false,
-          $or: [
-            { token: { $lt: lease.token } },
-            { token: lease.token, holderInstanceId: lease.holderInstanceId, released: false },
-          ],
-        },
-        [
-          {
-            $set: {
-              tenantId: literal(lease.tenantId),
-              rootExecutionId: literal(lease.rootExecutionId),
-              holderInstanceId: literal(lease.holderInstanceId),
-              token: lease.token,
-              expiresAt: CLUSTER_LEASE_EXPIRY,
-              released: false,
-              yielded: false,
-              superseded: false,
-              finished: false,
-            },
-          },
-        ],
-        { upsert: true },
-      );
+      if (isReclaim)
+        await this.connection.inTransaction(async ({ db, session }) => {
+          await mirrored(db, lease, { session });
+          await inheritFence(db, session, lease, lease.token);
+        });
+      else await mirrored(this.connection.db, lease, {});
       return { outcome: ClusterLeaseSyncOutcome.Synced };
     } catch (error) {
       if (!hasCode(error, DUPLICATE_KEY)) throw error;

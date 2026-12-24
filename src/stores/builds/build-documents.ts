@@ -38,6 +38,8 @@ export interface BuildInstanceDocument {
   buildId: string;
   snapshotHash: string;
   beatAt: number;
+  /** Whether the instance runs the background duties (#1614); a document with none is a worker's. */
+  isWorker?: boolean;
 }
 
 /** The identity of the builds a root execution rests under. */

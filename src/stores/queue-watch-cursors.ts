@@ -111,8 +111,9 @@ export async function killDropped(
   clock: Clock,
   warn: (message: string) => void,
   grace?: Milliseconds,
+  collection: string = Collections.ChildExecutionQueue,
 ): Promise<void> {
-  const ns = `${db.databaseName}.${Collections.ChildExecutionQueue}`;
+  const ns = `${db.databaseName}.${collection}`;
   const cursors = orphans
     .filter((orphan) => orphan.ns === ns && orphan.generation !== current)
     .map((orphan) => Long.fromBigInt(orphan.id));
@@ -130,7 +131,7 @@ export async function killDropped(
   await closeBounded(
     async () => {
       try {
-        await db.command({ killCursors: Collections.ChildExecutionQueue, cursors });
+        await db.command({ killCursors: collection, cursors });
       } catch (error) {
         const code = (error as { code?: number | string }).code;
         report(`error ${code === undefined ? "without a code" : String(code)}`);

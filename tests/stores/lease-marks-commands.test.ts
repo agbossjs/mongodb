@@ -394,6 +394,43 @@ describe("the cluster mirror", () => {
     });
   });
 
+  it("a holder's reclaim writes the lease, then the fence it inherits, in one session; a take writes no fence (agbossjs/agboss#1341c)", async () => {
+    const { connection, log } = recording();
+
+    await leasesOn(connection).syncClusterLease(LEASE, { isReclaim: true });
+    await leasesOn(connection).syncClusterLease(LEASE, { isReclaim: false });
+
+    expect(log.map(([name]) => name)).toStrictEqual([
+      Collections.ExecutionLeases,
+      Collections.TreeFences,
+      Collections.ExecutionLeases,
+    ]);
+    expect(log[0]?.[4]).toStrictEqual({ upsert: true, session: SESSION });
+    expect(log[1]?.slice(2)).toStrictEqual([
+      {
+        _id: ID,
+        $or: [
+          { isExternallyPaused: true, externalPauseMode: "immediate" },
+          { holdReason: { $type: "string" } },
+        ],
+      },
+      [{ $set: { fencedThroughToken: { $max: [{ $ifNull: ["$fencedThroughToken", 0] }, 3] } } }],
+      { session: SESSION },
+    ]);
+  });
+
+  it("a reclaim the document is ahead of raises no fence", async () => {
+    const { connection, log } = recording({
+      updateError: duplicate,
+      found: { holderInstanceId: "other", token: 9, released: false, finished: false },
+    });
+
+    expect(await leasesOn(connection).syncClusterLease(LEASE, { isReclaim: true })).toMatchObject({
+      outcome: ClusterLeaseSyncOutcome.Behind,
+    });
+    expect(log.map(([name]) => name)).not.toContain(Collections.TreeFences);
+  });
+
   it("a document the filter did not match: retired when it is finished, else behind, with the token it holds", async () => {
     const retired = recording({
       updateError: duplicate,

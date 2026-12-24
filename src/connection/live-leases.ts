@@ -28,7 +28,7 @@ interface LiveLeases {
 }
 
 /** One aggregation, one `$$NOW`: the count, the holders and the time left are of the same instant. */
-async function liveLeasesOf(db: Db): Promise<LiveLeases> {
+export async function liveLeasesOf(db: Db): Promise<LiveLeases> {
   const found = await db
     .collection(Collections.ExecutionLeases)
     .aggregate([

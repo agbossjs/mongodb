@@ -66,6 +66,8 @@ export { MongoA2ADirectMessageRepository } from "./stores/mongo-a2a-direct-messa
 export { MongoCostLedgerRepository } from "./stores/mongo-cost-ledger.repository.js";
 export { MongoExecutionHistoryRepository } from "./stores/mongo-execution-history.repository.js";
 export { MongoChildExecutionQueueRepository } from "./stores/mongo-child-execution-queue.repository.js";
+export { MongoExecutionStreamRepository } from "./stores/mongo-execution-stream.repository.js";
+export { MongoRootExecutionQueueRepository } from "./stores/mongo-root-execution-queue.repository.js";
 export { MongoRateLimitRepository } from "./stores/mongo-rate-limit.repository.js";
 export { MongoPausedExecutionRepository } from "./stores/mongo-paused-execution.repository.js";
 export { MongoPauseBase } from "./stores/paused/pause-base.js";

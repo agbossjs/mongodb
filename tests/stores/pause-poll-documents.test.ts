@@ -62,6 +62,7 @@ describe("agbossjs/agboss#1492: a pause's poll in its document", () => {
       pollAttempts: null,
       pollConsecutiveFailures: null,
       lastPolledAt: null,
+      refusedCandidateIds: null,
       shiftedHoldEpoch: null,
     });
   });
@@ -95,6 +96,28 @@ describe("agbossjs/agboss#1492: a pause's poll in its document", () => {
     // the reference did not change: the record is not rewritten
     expect(writtenFieldsOf(claimed, next)).not.toHaveProperty("$set.record");
     expect(writtenFieldsOf(claimed, next)).not.toHaveProperty("$unset");
+  });
+
+  it("agbossjs/agboss#1569: the candidate ids a poll refused are written with the reschedule and read back", () => {
+    const claimed = claimPollChange(sent(), TEN, { token: "tok", until: ELEVEN })?.pause ?? ABSENT;
+    const next: PauseRecord = {
+      ...(reschedulePollChange(claimed, "tok", { at: TEN, nextPollAt: ELEVEN, failures: 0 })
+        ?.pause ?? ABSENT),
+      refusedCandidateIds: ["answer-1", "answer-2"],
+    };
+    expect(writtenFieldsOf(claimed, next)).toHaveProperty("$set.refusedCandidateIds", [
+      "answer-1",
+      "answer-2",
+    ]);
+    expect(writtenFieldsOf(claimed, next)).not.toHaveProperty("$set.record");
+
+    const base = documentOf(pauseOf("p"));
+    expect(
+      pauseOfDocument({ ...base, refusedCandidateIds: ["answer-1", "answer-2"] }),
+    ).toHaveProperty("refusedCandidateIds", ["answer-1", "answer-2"]);
+    expect(pauseOfDocument({ ...base, refusedCandidateIds: null })).not.toHaveProperty(
+      "refusedCandidateIds",
+    );
   });
 
   it("an answer found clears every poll field and closes the pause as DecidedOnPoll", () => {

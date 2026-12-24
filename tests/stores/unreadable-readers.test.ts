@@ -1,3 +1,9 @@
+import {
+  ExecutionAuditEventKind,
+  HandOverReason,
+  HandOverSite,
+  LeaseTakeoverReason,
+} from "@agboss/core";
 import { StoreError } from "@agboss/core/stores";
 import { effectKeyForTesting } from "@agboss/core/testing/contracts";
 import { describe, expect, it } from "vitest";
@@ -64,5 +70,47 @@ describe("a stored value of the wrong type is an unreadable record", () => {
     ["a direct message that is no document", () => directMessageOf(binary)],
   ])("%s", (_name, read) => {
     unreadable(read);
+  });
+});
+
+describe("agbossjs/agboss#1611: the traceparent of an audit event", () => {
+  const TRACEPARENT = `00-${"a1".repeat(16)}-${"b2".repeat(8)}-01`;
+  const base = {
+    ...{ occurredAt: "2026-01-05T09:00:00.000Z", tenantId: "acme", rootExecutionId: "root" },
+    ...{ executionId: "root", scopeKey: "acme:root", token: 1, holderInstanceId: "instance-1" },
+  };
+  const takeover = {
+    ...base,
+    kind: ExecutionAuditEventKind.Takeover,
+    reason: LeaseTakeoverReason.RemoteChild,
+  };
+  const handedOver = {
+    ...base,
+    kind: ExecutionAuditEventKind.HandedOver,
+    reason: HandOverReason.ApplicationStopping,
+    site: HandOverSite.Compensation,
+    step: { nodeId: "charge-action", visitNumber: 2, idempotencyKey: "root:charge:2" },
+  };
+  const read = (record: object) => auditEventOf({ record: JSON.stringify(record) });
+
+  it("a takeover and a hand-over are read with it, and without one have no such field", () => {
+    for (const event of [takeover, handedOver]) {
+      expect(read({ ...event, traceparent: TRACEPARENT })).toStrictEqual({
+        ...event,
+        traceparent: TRACEPARENT,
+      });
+      expect(read(event)).toStrictEqual(event);
+    }
+  });
+
+  it.each([
+    ["another version", `01-${"a1".repeat(16)}-${"b2".repeat(8)}-01`],
+    ["an all-zero trace id", `00-${"0".repeat(32)}-${"b2".repeat(8)}-01`],
+    ["an all-zero span id", `00-${"a1".repeat(16)}-${"0".repeat(16)}-01`],
+    ["upper case", `00-${"A1".repeat(16)}-${"b2".repeat(8)}-01`],
+    ["a longer text", `${TRACEPARENT}-more`],
+    ["a number", 42],
+  ])("%s is read as absent, never a refusal of the event", (_name, traceparent) => {
+    expect(read({ ...takeover, traceparent })).toEqual(takeover);
   });
 });

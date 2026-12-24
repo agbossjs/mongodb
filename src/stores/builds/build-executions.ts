@@ -29,7 +29,7 @@ const shardOf = (tenantId: string, rootExecutionId: string): number => {
  * executions and the snapshot sweep. The base of `MongoBuildStore`. */
 export abstract class MongoBuildExecutions implements Pick<
   BuildStore,
-  "stampExecution" | "executionBuild"
+  "stampExecution" | "executionBuild" | "forgetExecutionBuilds"
 > {
   constructor(
     protected readonly connection: MongoConnection,
@@ -39,6 +39,25 @@ export abstract class MongoBuildExecutions implements Pick<
   get #executions(): Collection<ExecutionBuildDocument> {
     return this.connection.db.collection<ExecutionBuildDocument>(Collections.ExecutionBuilds);
   }
+
+  /**
+   * Removes the build identity each of the ended trees rested under (agbossjs/agboss#1661): the caller, the retention
+   * sweep, has decided they are over. One transaction, so a sweep's batch goes whole or not at all. The number removed.
+   */
+  readonly forgetExecutionBuilds = (
+    trees: readonly { readonly tenantId: string; readonly rootExecutionId: string }[],
+  ): Promise<number> =>
+    trees.length === 0
+      ? Promise.resolve(0)
+      : this.connection.inTransaction(async ({ db, session }) => {
+          const removed = await db
+            .collection<ExecutionBuildDocument>(Collections.ExecutionBuilds)
+            .deleteMany(
+              { _id: { $in: trees.map((tree) => idOf(tree.tenantId, tree.rootExecutionId)) } },
+              { session },
+            );
+          return removed.deletedCount;
+        });
 
   readonly stampExecution = (stamp: BuildStamp): Promise<StampOutcome> =>
     this.connection.inTransaction(async ({ db, session }) => {

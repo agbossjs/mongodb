@@ -3,7 +3,7 @@
  * business key's lock with its time and expiry, the stored result looked up by the key's identity and
  * after a rotation of the idempotency secret by the previous digest's.
  */
-import { IdempotencyRunStatus, StoreClock, StoreTimeSource } from "@agboss/core";
+import { EffectErasedError, IdempotencyRunStatus, StoreClock, StoreTimeSource } from "@agboss/core";
 import { effectKeyIdentityOf } from "@agboss/core/stores";
 import { VirtualClock } from "@agboss/core/testing";
 import { effectKeyForTesting } from "@agboss/core/testing/contracts";
@@ -84,8 +84,11 @@ describe("a fenced effect on a business key", () => {
 
     await store.runOnce(key, () => ({ ok: true }));
 
-    const lock = log.find((one) => one[0] === Collections.FencedKeyLocks);
-    expect(lock?.[2]).toStrictEqual({ _id: idOf(effectKeyIdentityOf(key)) });
+    const locks = log.filter((one) => one[0] === Collections.FencedKeyLocks);
+    expect(locks).toHaveLength(2);
+    const lock = locks.find(
+      (one) => (one[2] as { readonly _id: string })._id === idOf(effectKeyIdentityOf(key)),
+    );
     const [stage] = lock?.[3] as { $set: Record<string, unknown> }[];
     expect(stage?.$set.lockedAt).toStrictEqual(NOW);
     expect(stage?.$set.expiresAt).toStrictEqual(latestExpiry(EXPIRES));
@@ -132,6 +135,41 @@ describe("a fenced effect on a business key", () => {
     await store.runOnce(keyOf(), () => ({ ok: true }));
 
     expect(resultsFinds(log)).toHaveLength(1);
+  });
+});
+
+describe("the replay of an erased result (agbossjs/agboss#1471)", () => {
+  it("is EffectErasedError, the work never run again", async () => {
+    const { store } = storeOn([{ ...REPLAY, result: null }]);
+    const ran: string[] = [];
+
+    const replay = store.runOnce(keyOf(), () => {
+      ran.push("again");
+      return { ok: true };
+    });
+
+    await expect(replay).rejects.toBeInstanceOf(EffectErasedError);
+    expect(ran).toEqual([]);
+  });
+});
+
+describe("the locks of a key with two digests", () => {
+  const locked = async (businessKey: string, previousBusinessKey: string) => {
+    const { store, log } = storeOn([REPLAY]);
+    const key = keyOf({ businessKey, previousBusinessKey, withoutFingerprint: true });
+    await store.runOnce(key, () => ({ ok: true }));
+    return log
+      .filter((one) => one[0] === Collections.FencedKeyLocks)
+      .map((one) => (one[2] as { readonly _id: string })._id);
+  };
+
+  it("are taken in one order, whichever of the two is the writer's own", async () => {
+    const both = await locked("digest-a", "digest-b");
+
+    expect(both).toHaveLength(2);
+    expect(both).toStrictEqual([...both].sort());
+    expect(await locked("digest-b", "digest-a")).toStrictEqual(both);
+    expect(await locked("digest-a", "digest-a")).toStrictEqual(both.slice(0, 1));
   });
 });
 

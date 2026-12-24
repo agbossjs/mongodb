@@ -78,6 +78,18 @@ export const Collections = {
   PauseNotices: "agboss_pause_notices",
   /** The children queued for any instance (#333). */
   ChildExecutionQueue: "agboss_child_execution_queue",
+  /**
+   * The roots `app.enqueue` accepted (agbossjs/agboss#1614, ADR-0045): one document per root, `_id` its tenant and execution id,
+   * claimed by `findOneAndUpdate` in the order queued.
+   */
+  RootExecutionQueue: "agboss_root_execution_queue",
+  /**
+   * The execution streams (agbossjs/agboss#1613): one head per tree, `_id` its tenant and root execution id — the sequence counter
+   * (`lastSeq`), the ring buffer's first sequence, whether the tree ended and when its stream may go.
+   */
+  ExecutionStreamHeads: "agboss_execution_stream_heads",
+  /** The events of the streams, `_id` the tree and the sequence: the ring buffer. */
+  ExecutionStreamEvents: "agboss_execution_stream_events",
   /** One counter per budget, scope, scope key and period (agbossjs/agboss#483). */
   CostCounters: "agboss_cost_counters",
   /** The last `maxSpend()` read per budget, scope and scope key. */

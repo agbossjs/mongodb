@@ -24,12 +24,13 @@ import type { MongoTransaction } from "../connection/transaction.js";
 import { checkCancel } from "./cancel-fence.js";
 import { checkFence } from "./fence.js";
 import { fencedOrderKeysOf, inLocalOrder } from "./local-order.js";
-import { foundOf } from "./outbound-calls/outbound-call-lookup.js";
+import { foundOf, isRecordedBefore } from "./outbound-calls/outbound-call-lookup.js";
+import { isMoved } from "./outbound-calls/outbound-call-move.js";
 import { leaseStateIn } from "./outbound-calls/lease-state.js";
 import {
   callIdOf,
   callRecordOf,
-  moveOf,
+  NOT_ERASED_CALL,
   type AsRead,
   type Change,
   type ChangeAt,
@@ -51,7 +52,8 @@ const SeqOf = z.object({ seq: z.number().int().positive() });
  * fenced method is one transaction (`MongoConnection.inTransaction`): the key's name and business
  * key checked, the lease locked by a write and checked, the scope's mark raised (`checkFence`),
  * then one command. `saveIfAbsent` is an upsert with `$setOnInsert` on the key's `_id` — of two
- * savers exactly one inserts (the other conflicts, is run again and finds it); every move is one
+ * savers exactly one inserts (the other conflicts, is run again and finds it; while a secret is replaced
+ * both lock the key's two identities first, agbossjs/agboss#1628); every move is one
  * `updateOne` whose filter is the status, attempt and attempt owner the caller read — a
  * compare-and-set, also for one business key moved under two leases that no lease lock
  * serializes: the second writer of the document conflicts and is run again on the first's result.
@@ -109,7 +111,9 @@ export class MongoOutboundCallRepository extends OutboundCallRepository {
     assertKeyAtEntry(key);
     const seq = await nextSequence(this.connection.db, Collections.OutboundCalls);
     // a new intent is a new send (agbossjs/agboss#909): refused after the tree's cancel
-    return this.#fenced(key, true, async ({ session }, now) => {
+    return this.#fenced(key, true, async (transaction, now) => {
+      const { session } = transaction;
+      if (await isRecordedBefore(transaction, this.#calls, key, this.clock.now())) return false;
       // its first attempt starts at the store's time (agbossjs/agboss#658: the server's own)
       const startedAt = now.toISOString();
       const record = {
@@ -184,7 +188,7 @@ export class MongoOutboundCallRepository extends OutboundCallRepository {
     tenantId: string,
     rootExecutionId: string,
   ): Promise<readonly OutboundCallRecord[]> {
-    return this.#where({ tenantId, rootExecutionId });
+    return this.#where({ tenantId, rootExecutionId, ...NOT_ERASED_CALL });
   }
 
   /**
@@ -199,7 +203,7 @@ export class MongoOutboundCallRepository extends OutboundCallRepository {
     const limit = pageLimitOf(query.limit);
     const from = cursor === undefined ? 0 : seqOfCursor(cursor);
     const found = await this.#calls
-      .find({ tenantId, status, seq: { $gt: from } })
+      .find({ tenantId, status, seq: { $gt: from }, ...NOT_ERASED_CALL })
       .sort({ seq: 1 })
       .limit(limit + 1)
       .toArray();
@@ -234,14 +238,12 @@ export class MongoOutboundCallRepository extends OutboundCallRepository {
   /**
    * The compare-and-set of `key`'s document, fenced: `changeAt(now)` — `now` the store's time the
    * fence decided by — written under the key's lease and token only while it is still `from`; one
-   * `updateOne`, `true` when it matched.
+   * `updateOne` for each identity the document can have, `true` when one matched.
    */
   #moved(key: EffectKey, from: AsRead, changeAt: ChangeAt, isSend = false): Promise<boolean> {
-    return this.#fenced(key, isSend, async ({ session }, now) => {
-      const { filter, update } = moveOf(key, from, changeAt(now));
-      const moved = await this.#calls.updateOne(filter, update, { session });
-      return moved.matchedCount === 1;
-    });
+    return this.#fenced(key, isSend, ({ session }, now) =>
+      isMoved(this.#calls, key, from, changeAt(now), session),
+    );
   }
 
   /**

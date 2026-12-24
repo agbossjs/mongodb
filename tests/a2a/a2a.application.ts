@@ -24,7 +24,7 @@ import {
 } from "@agboss/core";
 import { A2AEndpoint } from "@agboss/core/a2a";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
-import { hours, minutes, usd, type Usd } from "@agboss/core/units";
+import { days, hours, minutes, usd, type Usd } from "@agboss/core/units";
 import { MongoDriver } from "../../src/index.js";
 import { StopBatchWorkflow, StopItemWorkflow } from "../fixtures/stop/stop.application.js";
 
@@ -67,6 +67,8 @@ export class EchoWorkflowFinish {}
   name: "echo-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
+  // a finished run is kept for a week (#1661: a workflow with no memory sets a run TTL)
+  runTtl: days(7),
   flow: [onStart(EchoWorkflowStart).toFinish(EchoWorkflowFinish)],
 })
 export class EchoWorkflow {}

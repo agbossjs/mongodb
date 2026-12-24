@@ -1,3 +1,4 @@
+import { MigrationSafety } from "@agboss/core/stores";
 import type { Db } from "mongodb";
 import { z } from "zod";
 import { MongoSchemaMissingError, MongoSchemaTooNewError } from "../errors.js";
@@ -25,6 +26,10 @@ import { ensureSchema, existingCollectionsOf, requireSimpleCollation } from "./s
 export interface MongoMigration {
   readonly version: number;
   readonly name: string;
+  /** Whether the previous build (N-1) goes on reading and writing while the step is applied (agbossjs/agboss#1617, ADR-0044): an annotation missing is `StopRequired`. */
+  readonly safety: MigrationSafety;
+  /** The least schema version an N-1 build must expect to coexist while the step is applied. */
+  readonly minReaderVersion: number;
 }
 
 /** The name of the baseline this package ships: the version document of a database it made names it. */
@@ -39,9 +44,32 @@ export const BASELINE = "baseline_0_1_2";
  * ahead.
  */
 export const MIGRATIONS: readonly MongoMigration[] = [
-  { version: 1, name: BASELINE },
+  // the baseline makes every collection: a database that has none is new, and no old build reads it
+  { version: 1, name: BASELINE, safety: MigrationSafety.StopRequired, minReaderVersion: 1 },
   // 0.1.3 (agbossjs/agboss#1520): the index `by_pause_id` of `agboss_pauses`, a listing's pause id
-  { version: 2, name: "pauses_by_pause_id" },
+  // an index build is additive: the 0.1.2 build neither reads nor needs it (expand)
+  {
+    version: 2,
+    name: "pauses_by_pause_id",
+    safety: MigrationSafety.OnlineSafe,
+    minReaderVersion: 1,
+  },
+  // 0.1.4 (agbossjs/agboss#1614): the durable root queue's collection and indexes, new. The previous build is not correct
+  // beside it: its erasure does not reach the collection, its snapshot sweep does not see the queued roots
+  {
+    version: 3,
+    name: "root_execution_queue",
+    safety: MigrationSafety.StopRequired,
+    minReaderVersion: 3,
+  },
+  // 0.1.4 (agbossjs/agboss#1613): the execution streams' two collections and their indexes, new. The previous build is not
+  // correct beside them: its erasure does not reach them
+  {
+    version: 4,
+    name: "execution_streams",
+    safety: MigrationSafety.StopRequired,
+    minReaderVersion: 4,
+  },
 ];
 
 /** The baseline a database made before the version document named its baseline holds: 0.1.1's. */
@@ -54,11 +82,18 @@ export const SCHEMA_VERSION = MIGRATIONS.reduce(
 );
 
 /**
- * Whether a database at `from` is older than this package. A database never migrated (no version) is
- * not behind: no old instance runs on it, so there is none to stop.
+ * Whether bringing a database at `from` to this package applies a step the previous build does not survive (not
+ * `OnlineSafe`): only then are the live leases looked at — an online-safe step never waits for what is live, the previous
+ * build is meant to go on. A database never migrated (no version) has none: no old instance runs on it.
  */
-function isBehind(from: number | undefined): boolean {
-  return (from ?? SCHEMA_VERSION) < SCHEMA_VERSION;
+export function isStopping(
+  from: number | undefined,
+  migrations: readonly MongoMigration[] = MIGRATIONS,
+): boolean {
+  return (
+    from !== undefined &&
+    migrations.some((step) => step.version > from && step.safety !== MigrationSafety.OnlineSafe)
+  );
 }
 
 /** The `_id` of the version document. */
@@ -164,10 +199,10 @@ export interface MigrateSchemaOptions {
 }
 
 /**
- * Migrates the database to this package's schema: refuses a newer one, refuses an older one while
- * an execution lease is live on the server's clock (`MongoLiveLeasesError`, #1104: stop every old
- * instance first; `allowLiveLeases` overrides; a database at this version is a no-op whatever is
- * live, and one never migrated has no instance to stop), makes every collection and
+ * Migrates the database to this package's schema: refuses a newer one, refuses an older one with a
+ * pending step that is not online-safe while an execution lease is live on the server's clock
+ * (`MongoLiveLeasesError`, #1104: stop every old instance first; `allowLiveLeases` overrides; a
+ * database at this version is a no-op whatever is live, and one never migrated has no instance to stop), makes every collection and
  * index missing (idempotent — a collection dropped by hand is made again, the ledger's mark
  * failing closed as agbossjs/agboss#832 says), then raises the version. `signal` stops the run
  * before it changes anything and before the version is written.
@@ -181,7 +216,7 @@ export async function migrateSchema(
   await assertSameBaseline(db);
   const from = await appliedVersionOf(db);
   refuseNewer(from);
-  if (isBehind(from) && options.allowLiveLeases !== true) await refuseLiveLeases(db);
+  if (isStopping(from) && options.allowLiveLeases !== true) await refuseLiveLeases(db);
   await ensureSchema(db);
   signal?.throwIfAborted();
   await raiseVersion(db);
@@ -201,7 +236,7 @@ export interface MigrateAtStartOptions {
 
 /**
  * A start with `SchemaSetup.MigrateOnStart` is held to the rule of `migrate` (agbossjs/agboss#1104,
- * ADR-0034: no rolling upgrade across a schema change): with migrations pending on an already
+ * ADR-0034: no rolling upgrade across a step that is not online-safe): with one pending on an already
  * migrated database it waits for the live leases to lapse (`waitForLeasesToLapse`: a stopped single
  * instance's own do) and fails with `MongoLiveLeasesError` while one is live; the migration looks
  * once more, so a lease taken meanwhile refuses it too. A database at this version, one never
@@ -219,7 +254,7 @@ export async function migrateAtStart(
   // newer schema waits for nothing, so its removal is equivalent
   // Stryker disable next-line CallExpression: equivalent, see above
   refuseNewer(from);
-  if (isBehind(from) && !allowLiveLeases)
+  if (isStopping(from) && !allowLiveLeases)
     await waitForLeasesToLapse(db, options.leaseWait ?? DEFAULT_LEASE_WAIT, options.sleep);
   return migrateSchema(db, { allowLiveLeases });
 }

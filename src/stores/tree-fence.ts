@@ -1,6 +1,7 @@
 import type { PendingSteer } from "@agboss/core";
-import type { Collection, Db, Document } from "mongodb";
+import type { ClientSession, Collection, Db, Document } from "mongodb";
 import { Collections } from "../connection/collections.js";
+import { treeIdOf } from "./keys.js";
 import { literal } from "./store-time.js";
 
 /**
@@ -78,3 +79,32 @@ export function seedStages(tree: Tree): Document[] {
 export const COUNT_CHECK: Document = {
   $set: { fenceChecks: { $add: [{ $ifNull: ["$fenceChecks", 0] }, 1] } },
 };
+
+/**
+ * The fence a reclaimed lease inherits (agbossjs/agboss#1341c, #1458), in the transaction that writes the lease: while the
+ * tree is paused `Immediate` from outside or held by the framework, the fence rises to `token` (`$max`, never lowered), so
+ * a write on the reclaimed token is refused like any other. Under an `AfterStep` pause, after an unpause or with none it stays.
+ */
+export async function inheritFence(
+  db: Db,
+  session: ClientSession,
+  tree: Tree,
+  token: number,
+): Promise<void> {
+  await fencesOf(db).updateOne(
+    {
+      _id: treeIdOf(tree.tenantId, tree.rootExecutionId),
+      // an Immediate pause or a framework hold (`raisedFenceOnReclaim` of the core's SQLite store)
+      $or: [
+        { isExternallyPaused: true, externalPauseMode: "immediate" },
+        { holdReason: { $type: "string" } },
+      ],
+    },
+    [
+      {
+        $set: { fencedThroughToken: { $max: [{ $ifNull: ["$fencedThroughToken", 0] }, token] } },
+      },
+    ],
+    { session },
+  );
+}

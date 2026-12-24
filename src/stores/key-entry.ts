@@ -20,6 +20,16 @@ export function previousIdOf(key: EffectKey): string | undefined {
 }
 
 /**
+ * The `_id`s a row of `key` can have, in the order it is looked for: its own, then the previous digest's. Two instances in
+ * different steps of a new secret's rollout hold the same two the other way round (agbossjs/agboss#1628).
+ */
+export function idsOf(key: EffectKey): readonly string[] {
+  const own = idOf(effectKeyIdentityOf(key));
+  const previous = previousIdOf(key);
+  return previous === undefined || previous === own ? [own] : [own, previous];
+}
+
+/**
  * A key checked at a fencing store's entry, before any command (agbossjs/agboss#508, #538, #825):
  * its name, its business key's text, and under a business key its fingerprint decision — each the
  * core's own error, naming the rule, never the key.

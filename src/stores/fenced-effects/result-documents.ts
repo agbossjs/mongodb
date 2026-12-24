@@ -1,4 +1,4 @@
-import { IdempotencyRunStatus, type IdempotencyRunOutcome } from "@agboss/core";
+import { EffectErasedError, IdempotencyRunStatus, type IdempotencyRunOutcome } from "@agboss/core";
 import {
   effectKeyIdentityOf,
   replayedFromOf,
@@ -35,8 +35,15 @@ const StoredResult = z.object({
   origin: z.unknown().optional(),
 });
 
-/** The replay of a stored document: its result, its token, the step it names (a business key's). */
+/** What an erasure leaves of a result (agbossjs/agboss#1471): its key and its mark, the payload fields `null`. */
+const ErasedResult = z.object({ result: z.null() });
+
+/**
+ * The replay of a stored document: its result, its token, the step it names (a business key's). An erased one is refused
+ * with `EffectErasedError` before anything is compared, never replayed and never run again.
+ */
 export function replayOf<TResult>(key: EffectKey, found: unknown): IdempotencyRunOutcome<TResult> {
+  if (ErasedResult.safeParse(found).success) throw new EffectErasedError();
   const stored = readDocument("fenced effect result", found, StoredResult, {});
   const replayedFrom = replayedFromOf(key, {
     fingerprint: stored.fingerprint ?? null,

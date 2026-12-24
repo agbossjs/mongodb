@@ -24,7 +24,7 @@ export const EXECUTION_RECORD_DATA_MAP: DataMap = {
       { [Tenant]: "tenantId", [Thread]: "threadId", [Owner]: "owner" },
       {
         [None]:
-          "_id, tenantId, threadId, workflow, owner, createdAt, lastActiveAt, isSwept, sweepChecks",
+          "_id, tenantId, threadId, workflow, owner, createdAt, lastActiveAt, isSwept, sweepChecks, appendChecks",
       },
     ),
     agboss_execution_records: collection(
@@ -86,7 +86,7 @@ export const EXECUTION_RECORD_DATA_MAP: DataMap = {
       Keep,
       {},
       {
-        [None]: "_id, application, instanceId, buildId, snapshotHash, beatAt",
+        [None]: "_id, application, instanceId, buildId, snapshotHash, beatAt, isWorker",
       },
     ),
     agboss_execution_builds: collection(
@@ -138,7 +138,7 @@ export const PAUSED_EXECUTION_DATA_MAP: DataMap = {
         [Payload]: "record, closing, externalRef",
         [Identity]: "assignees, actorIds",
         [None]:
-          "_id, tenantId, pauseId, rootExecutionId, stepKey, seq, status, isSent, resolvedAt, target, expiresAt, remindAt, expiryBound, channel, reassignedTo, reassignedFrom, askedAt, noticeWrites, nextPollAt, pollClaimedUntil, pollClaimToken, pollAttempts, pollConsecutiveFailures, lastPolledAt, shiftedHoldEpoch",
+          "_id, tenantId, pauseId, rootExecutionId, stepKey, seq, status, isSent, resolvedAt, target, expiresAt, remindAt, expiryBound, channel, reassignedTo, reassignedFrom, askedAt, noticeWrites, nextPollAt, pollClaimedUntil, pollClaimToken, pollAttempts, pollConsecutiveFailures, lastPolledAt, refusedCandidateIds, shiftedHoldEpoch",
       },
       ["assignees", "record", "closing", "actorIds"],
     ),
