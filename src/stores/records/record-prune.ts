@@ -23,7 +23,7 @@ const ENDED_STATUSES: readonly ExecutionRecordStatus[] = [
 ];
 
 const Position = z.object({ seq: z.number().int() });
-const Covered = z.object({ toSeq: z.number().nullable() });
+const Covered = z.object({ toSeq: z.number() });
 const Due = z.object({ _id: z.string(), seq: z.number().int(), runId: z.string().nullable() });
 
 interface Thread {
@@ -53,7 +53,7 @@ async function coveredBy(db: Db, thread: Thread, memory: string): Promise<number
       { ...thread, memory, toSeq: { $ne: null } },
       { sort: { toSeq: -1 }, projection: { toSeq: 1 } },
     );
-  return last === null ? 0 : (Covered.parse(last).toSeq ?? 0);
+  return last === null ? 0 : Covered.parse(last).toSeq;
 }
 
 /**
@@ -91,7 +91,8 @@ export async function pruneThread(
   keepLatest: number,
   options: {
     readonly compactions: readonly string[];
-    readonly isPinned?: (tree: { tenantId: string; rootExecutionId: string }) => Promise<boolean>;
+    readonly isPinned:
+      ((tree: { tenantId: string; rootExecutionId: string }) => Promise<boolean>) | undefined;
   },
 ): Promise<number> {
   if (!Number.isInteger(keepLatest) || keepLatest < 1)

@@ -139,11 +139,7 @@ export class MongoExecutionRecordRepository extends ExecutionRecordRepository {
     keepLatest,
     compactions = [],
     isPinned,
-  ) =>
-    pruneThread(this.connection, { tenantId, threadId }, keepLatest, {
-      compactions,
-      ...(isPinned === undefined ? {} : { isPinned }),
-    });
+  ) => pruneThread(this.connection, { tenantId, threadId }, keepLatest, { compactions, isPinned });
   async complete(id: string, outcome: TurnOutcome, context?: StatusContext): Promise<void> {
     await writes.completeRecord(this.connection, id, outcome, { now: this.clock.now(), context });
   }
