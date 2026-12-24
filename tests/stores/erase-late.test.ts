@@ -11,6 +11,7 @@ import {
   type SequencedExecutionEvent,
 } from "@agboss/core";
 import { VirtualClock } from "@agboss/core/testing";
+import { Db } from "mongodb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   Collections,
@@ -220,11 +221,14 @@ describe("the sweep finishes an erasure an older version ran", () => {
       maxEventsPerTree: 10,
       expiresAt: new Date("2026-01-06T00:00:00.000Z"),
     });
-    const db = connection.db;
-    const real = db.collection.bind(db);
-    const broken = vi.spyOn(db, "collection").mockImplementation((name, options) => {
+    // the connection's `db` is a proxy that asks the driver's own for the collection: `this` is the driver's
+    const broken = vi.spyOn(connection.db, "collection").mockImplementation(function (
+      this: Db,
+      name,
+      options,
+    ) {
       if (name === Collections.TreeFences) throw new Error("no fences");
-      return real(name, options);
+      return Db.prototype.collection.call(this, name, options);
     });
     try {
       expect(await queue.deleteExpiredBefore(FAR_AHEAD)).toBe(1);

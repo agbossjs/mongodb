@@ -77,12 +77,12 @@ export class MongoExecutionStreamRepository extends ExecutionStreamRepository {
     return this.connection.ping();
   }
 
-  appendBatch(
+  async appendBatch(
     tree: ExecutionStreamTreeKey,
     events: readonly Omit<SequencedExecutionEvent, "sequence">[],
     options: ExecutionStreamAppendOptions,
   ): Promise<number> {
-    return appendedBatch(this.connection, {
+    return await appendedBatch(this.connection, {
       tree,
       events,
       max: checkedMax(options.maxEventsPerTree),
@@ -90,14 +90,14 @@ export class MongoExecutionStreamRepository extends ExecutionStreamRepository {
     });
   }
 
-  readAfter(
+  async readAfter(
     tree: ExecutionTree,
     afterSequence: number,
     limit: number,
   ): Promise<ExecutionStreamSlice | undefined> {
     checkedCount("afterSequence", afterSequence, 0);
     checkedCount("limit", limit, 1);
-    return readAfterIn(this.connection, tree, afterSequence, limit);
+    return await readAfterIn(this.connection, tree, afterSequence, limit);
   }
 
   /** The sweep: first what an older version's erasure left here (`erase-late.ts`), whatever the cutoff; then the expired streams. */
