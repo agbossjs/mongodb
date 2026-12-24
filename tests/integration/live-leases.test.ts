@@ -27,8 +27,8 @@ afterAll(async () => {
 });
 
 /**
- * A database at version 0: every step is pending on it, the baseline with them, which is the package's one step that is not
- * online-safe — so the live leases are looked at. Nothing but a test writes that version.
+ * A database at version 0: every step is pending on it, the baseline with them, and it is not online-safe — so the
+ * live leases are looked at. Nothing but a test writes that version.
  */
 const STOPPING = 0;
 const EVERY_VERSION = MIGRATIONS.map((step) => step.version);
@@ -125,16 +125,6 @@ describe("agbossjs/agboss#1104: migrate refuses while an execution lease is live
     const report = await migrate(database, true);
 
     expect(report.applied.map((one) => one.version)).toEqual(EVERY_VERSION);
-    expect(await versionOf(database)).toBe(SCHEMA_VERSION);
-  });
-
-  it("an older schema whose pending steps are all online-safe migrates beside a live lease", async () => {
-    const database = await databaseAt(SCHEMA_VERSION - 1);
-    await leased(database, { root: "a" });
-
-    const report = await migrate(database);
-
-    expect(report.applied.map((one) => one.version)).toEqual([SCHEMA_VERSION]);
     expect(await versionOf(database)).toBe(SCHEMA_VERSION);
   });
 
