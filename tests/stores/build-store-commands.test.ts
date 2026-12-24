@@ -625,6 +625,7 @@ describe("the resting executions and the sweep", () => {
       [`${Collections.Builds}.distinct`]: [["h-new"]],
       [`${Collections.ExecutionBuilds}.aggregate`]: [[{ _id: "h-rest" }]],
       [`${Collections.ChildExecutionQueue}.distinct`]: [["h-queued", 5, null]],
+      [`${Collections.RootExecutionQueue}.distinct`]: [["h-root", null]],
       [`${Collections.Snapshots}.deleteMany`]: [{ deletedCount: 4 }],
     });
 
@@ -660,6 +661,11 @@ describe("the resting executions and the sweep", () => {
       { status: { $in: [ExecutionRecordStatus.Queued, ExecutionRecordStatus.Running] } },
       { session: SESSION },
     ]);
+    expect(world.of(Collections.RootExecutionQueue, "distinct")[0]?.args).toStrictEqual([
+      "snapshotHash",
+      { status: { $in: [ExecutionRecordStatus.Queued, ExecutionRecordStatus.Running] } },
+      { session: SESSION },
+    ]);
     const swept = world.of(Collections.Snapshots, "deleteMany")[0]?.args as [
       { application: string; snapshotHash: { $nin: string[] } },
       unknown,
@@ -669,6 +675,7 @@ describe("the resting executions and the sweep", () => {
       "h-new",
       "h-queued",
       "h-rest",
+      "h-root",
     ]);
     expect(swept[0].application).toBe("desk");
     expect(swept[1]).toStrictEqual({ session: SESSION });
