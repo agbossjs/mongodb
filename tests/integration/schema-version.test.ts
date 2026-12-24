@@ -147,7 +147,7 @@ describe("agbossjs/agboss#891 AC1: the schema's version", () => {
 
     await expect(startOn(database)).rejects.toMatchObject({
       code: "mongodb.schema-missing",
-      applied: 2,
+      applied: SCHEMA_VERSION,
       collections: [Collections.OutboundCalls],
     });
   });
