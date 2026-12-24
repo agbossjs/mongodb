@@ -73,11 +73,15 @@ export const SCHEMA_VERSION = MIGRATIONS.reduce(
 );
 
 /**
- * Whether a database at `from` is older than this package. A database never migrated (no version) is
- * not behind: no old instance runs on it, so there is none to stop.
+ * Whether bringing a database at `from` to this package applies a step the previous build does not survive (not
+ * `OnlineSafe`): only then are the live leases looked at — an online-safe step never waits for what is live, the previous
+ * build is meant to go on. A database never migrated (no version) has none: no old instance runs on it.
  */
-function isBehind(from: number | undefined): boolean {
-  return (from ?? SCHEMA_VERSION) < SCHEMA_VERSION;
+function isStopping(from: number | undefined): boolean {
+  return (
+    from !== undefined &&
+    MIGRATIONS.some((step) => step.version > from && step.safety !== MigrationSafety.OnlineSafe)
+  );
 }
 
 /** The `_id` of the version document. */
@@ -183,10 +187,10 @@ export interface MigrateSchemaOptions {
 }
 
 /**
- * Migrates the database to this package's schema: refuses a newer one, refuses an older one while
- * an execution lease is live on the server's clock (`MongoLiveLeasesError`, #1104: stop every old
- * instance first; `allowLiveLeases` overrides; a database at this version is a no-op whatever is
- * live, and one never migrated has no instance to stop), makes every collection and
+ * Migrates the database to this package's schema: refuses a newer one, refuses an older one with a
+ * pending step that is not online-safe while an execution lease is live on the server's clock
+ * (`MongoLiveLeasesError`, #1104: stop every old instance first; `allowLiveLeases` overrides; a
+ * database at this version is a no-op whatever is live, and one never migrated has no instance to stop), makes every collection and
  * index missing (idempotent — a collection dropped by hand is made again, the ledger's mark
  * failing closed as agbossjs/agboss#832 says), then raises the version. `signal` stops the run
  * before it changes anything and before the version is written.
@@ -200,7 +204,7 @@ export async function migrateSchema(
   await assertSameBaseline(db);
   const from = await appliedVersionOf(db);
   refuseNewer(from);
-  if (isBehind(from) && options.allowLiveLeases !== true) await refuseLiveLeases(db);
+  if (isStopping(from) && options.allowLiveLeases !== true) await refuseLiveLeases(db);
   await ensureSchema(db);
   signal?.throwIfAborted();
   await raiseVersion(db);
@@ -220,7 +224,7 @@ export interface MigrateAtStartOptions {
 
 /**
  * A start with `SchemaSetup.MigrateOnStart` is held to the rule of `migrate` (agbossjs/agboss#1104,
- * ADR-0034: no rolling upgrade across a schema change): with migrations pending on an already
+ * ADR-0034: no rolling upgrade across a step that is not online-safe): with one pending on an already
  * migrated database it waits for the live leases to lapse (`waitForLeasesToLapse`: a stopped single
  * instance's own do) and fails with `MongoLiveLeasesError` while one is live; the migration looks
  * once more, so a lease taken meanwhile refuses it too. A database at this version, one never
@@ -238,7 +242,7 @@ export async function migrateAtStart(
   // newer schema waits for nothing, so its removal is equivalent
   // Stryker disable next-line CallExpression: equivalent, see above
   refuseNewer(from);
-  if (isBehind(from) && !allowLiveLeases)
+  if (isStopping(from) && !allowLiveLeases)
     await waitForLeasesToLapse(db, options.leaseWait ?? DEFAULT_LEASE_WAIT, options.sleep);
   return migrateSchema(db, { allowLiveLeases });
 }

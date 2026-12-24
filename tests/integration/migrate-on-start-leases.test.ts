@@ -1,6 +1,6 @@
 /**
- * agbossjs/agboss#1260 (#1104, ADR-0034): no rolling upgrade across a schema change, `MigrateOnStart`
- * included — as `@agboss/postgres` does it. A start that has migrations to apply waits for the live
+ * agbossjs/agboss#1260 (#1104, ADR-0034): no rolling upgrade across a step that is not online-safe, `MigrateOnStart`
+ * included — as `@agboss/postgres` does it. A start that has such a step to apply waits for the live
  * execution leases to lapse (the old instance stopped: its leases do) and fails with
  * `MongoLiveLeasesError` while one is live (the old instance still renewing); `allowLiveLeases` keeps
  * the override. Nothing to apply: no look.
@@ -36,6 +36,12 @@ const made: string[] = [];
 afterAll(async () => {
   for (const database of made) await dropDatabase(database);
 });
+
+/**
+ * A database at version 0: every step is pending on it, the baseline with them, which is the package's one step that is not
+ * online-safe — so the live leases are looked at. Nothing but a test writes that version.
+ */
+const STOPPING = 0;
 
 const HOUR = 3_600_000;
 /** The process's timer: the polls of a wait that is really waited (scaled to a second or two). */
@@ -93,9 +99,9 @@ const leasedFor = (database: string, ms: number): Promise<unknown> =>
     }),
   );
 
-/** A database one migration behind, with a live lease of `ms`. */
+/** A database with a step pending that is not online-safe, and a live lease of `ms`. */
 async function behindWithLease(ms: number): Promise<string> {
-  const database = await databaseAt(SCHEMA_VERSION - 1);
+  const database = await databaseAt(STOPPING);
   await leasedFor(database, ms);
   return database;
 }
@@ -175,7 +181,7 @@ describe("#1260: a start that migrates and the live leases", () => {
 
     expect(error).toBeInstanceOf(MongoLiveLeasesError);
     expect(error).toMatchObject({ code: "mongodb.live-leases", count: 1, holders: ["old-pod"] });
-    expect(await versionOf(database)).toBe(SCHEMA_VERSION - 1);
+    expect(await versionOf(database)).toBe(STOPPING);
   });
 
   it("the MongoConnection start is the same: refused after the cap's 600 polls (none really slept), the version left", async () => {
@@ -187,7 +193,7 @@ describe("#1260: a start that migrates and the live leases", () => {
     expect(error).toBeInstanceOf(MongoLiveLeasesError);
     expect(error).toMatchObject({ message: expect.stringContaining("allowLiveLeases") });
     expect(clock.polls).toBe(600);
-    expect(await versionOf(database)).toBe(SCHEMA_VERSION - 1);
+    expect(await versionOf(database)).toBe(STOPPING);
   });
 
   it("the start's refusal names the migrate command's flag next to the setting, and no MongoDriver override", async () => {
@@ -213,7 +219,7 @@ describe("#1260: a start that migrates and the live leases", () => {
       await connection.onDestroy();
     }
 
-    expect(await versionOf(database)).toBe(SCHEMA_VERSION - 1);
+    expect(await versionOf(database)).toBe(STOPPING);
   });
 
   it("allowLiveLeases: the override migrates over the live lease at once, with no wait", async () => {
@@ -228,6 +234,17 @@ describe("#1260: a start that migrates and the live leases", () => {
 
   it("no migration pending: a restart with a live lease starts at once", async () => {
     const database = await databaseAt(SCHEMA_VERSION);
+    await leasedFor(database, HOUR);
+    const clock = new QuickClock();
+
+    await startOn(database, clock);
+
+    expect(await versionOf(database)).toBe(SCHEMA_VERSION);
+    expect(clock.polls).toBe(0);
+  });
+
+  it("only online-safe steps pending: a rolling restart migrates beside the old pod's live lease, with no wait", async () => {
+    const database = await databaseAt(SCHEMA_VERSION - 1);
     await leasedFor(database, HOUR);
     const clock = new QuickClock();
 
@@ -390,8 +407,8 @@ describe("#1260: a second instance holding a lease, the new build starting with 
     const database = await databaseAt(SCHEMA_VERSION);
     const old = new OldInstance(database);
     await old.hold();
-    // the new build brings one migration more than the schema the old one runs on
-    await setVersion(database, SCHEMA_VERSION - 1);
+    // the new build brings a step the old one does not survive
+    await setVersion(database, STOPPING);
 
     const refused = await onDatabase(database, (db) =>
       migrateAtStart(db, { leaseWait: SHORT, sleep: REALLY }),
@@ -399,7 +416,7 @@ describe("#1260: a second instance holding a lease, the new build starting with 
 
     expect(refused).toBeInstanceOf(MongoLiveLeasesError);
     expect(refused).toMatchObject({ count: 1, holders: ["old-pod"] });
-    expect(await versionOf(database)).toBe(SCHEMA_VERSION - 1);
+    expect(await versionOf(database)).toBe(STOPPING);
 
     await old.stop();
     await onDatabase(database, (db) =>
