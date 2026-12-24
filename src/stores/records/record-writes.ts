@@ -31,23 +31,26 @@ const ThreadOf = z.object({ tenantId: z.string(), threadId: z.string() });
 const RunOf = z.object({ tenantId: z.string(), runId: z.string().nullish() });
 
 /**
+ * `appendChecks` is a write that always changes the thread's document (a `lastActiveAt` of the same millisecond may not): two
+ * appends that check a run's record at once conflict on it, and the loser runs again on a snapshot that holds the winner's.
+ */
+export const LOCK_FOR_CHECK = { $inc: { appendChecks: 1 } } as const;
+
+/**
  * A write to a thread's record is its activity (what a memory's `ttl` counts from, #1303), and
- * locks the thread's document for the transaction: a sweep of the thread conflicts with it.
+ * locks the thread's document for the transaction: a sweep of the thread conflicts with it. `lock` is `LOCK_FOR_CHECK` for
+ * an append that checks a run's record first.
  */
 export async function touched(
   db: Db,
   session: ClientSession,
   thread: { readonly tenantId: string; readonly threadId: string },
   now: Date,
-  lock?: { readonly isChecked: true },
+  lock: { readonly $inc?: { readonly appendChecks: 1 } } = {},
 ): Promise<boolean> {
   const done = await threadsOf(db).updateOne(
     { _id: idOf(thread.tenantId, thread.threadId), isSwept: false },
-    // `appendChecks` is a write that always changes the document (a `lastActiveAt` of the same millisecond may not): two
-    // appends that check a run's record at once conflict on it, and the loser runs again on a snapshot that holds the winner's
-    lock === undefined
-      ? { $set: { lastActiveAt: now } }
-      : { $set: { lastActiveAt: now }, $inc: { appendChecks: 1 } },
+    { $set: { lastActiveAt: now }, ...lock },
     { session },
   );
   return done.matchedCount === 1;

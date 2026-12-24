@@ -141,7 +141,12 @@ const stored = (assignees = ["alice"]): PauseDocument => ({
   ...{ status: PauseStatus.Pending, isSent: false, resolvedAt: null, target: "x" },
   ...{ expiresAt: null, remindAt: null, expiryBound: null },
   ...{ nextPollAt: null, pollClaimedUntil: null, pollClaimToken: null, pollAttempts: null },
-  ...{ pollConsecutiveFailures: null, lastPolledAt: null, shiftedHoldEpoch: null },
+  ...{
+    pollConsecutiveFailures: null,
+    lastPolledAt: null,
+    refusedCandidateIds: null,
+    shiftedHoldEpoch: null,
+  },
   ...{ record: asked(["alice"], "bob"), closing: closing("carol"), assignees },
 });
 
