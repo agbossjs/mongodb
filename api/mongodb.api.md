@@ -45,6 +45,7 @@ import type { ClientSession } from 'mongodb';
 import { Clock } from '@agboss/core';
 import { ClusterLeaseMirror } from '@agboss/core/stores';
 import { ClusterLeaseSync } from '@agboss/core/stores';
+import { ClusterLeaseTake } from '@agboss/core/stores';
 import type { Collection } from 'mongodb';
 import { CostCounter } from '@agboss/core';
 import { CostLedgerRepository } from '@agboss/core';
@@ -783,7 +784,7 @@ export abstract class MongoLeaseMarks extends ExecutionLeaseRepository implement
     requestStop(tree: ExecutionTree, mode: InterruptMode, transition?: NewStatusTransition): Promise<void>;
     // (undocumented)
     stopOf(tree: ExecutionTree): Promise<StopMark | undefined>;
-    syncClusterLease(lease: ExecutionLease): Promise<ClusterLeaseSync>;
+    syncClusterLease(lease: ExecutionLease, take?: ClusterLeaseTake): Promise<ClusterLeaseSync>;
     // (undocumented)
     unpause(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
 }
