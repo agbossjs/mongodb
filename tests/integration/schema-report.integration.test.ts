@@ -87,7 +87,7 @@ describe("inspectedMongoSchema", () => {
 
     expect(report.rollout).toBe("online-safe");
     expect(report.pending.map((step) => step.name)).toEqual(["execution_streams"]);
-    expect(report.pending.map((step) => step.minReaderVersion)).toEqual([3]);
+    expect(report.pending.map((step) => step.minReaderVersion)).toEqual([2]);
   });
 
   it("a database a newer package migrated is too-new", async () => {

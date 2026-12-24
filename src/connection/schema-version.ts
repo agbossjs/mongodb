@@ -66,7 +66,7 @@ export const MIGRATIONS: readonly MongoMigration[] = [
     version: 4,
     name: "execution_streams",
     safety: MigrationSafety.OnlineSafe,
-    minReaderVersion: 3,
+    minReaderVersion: 2,
   },
 ];
 
