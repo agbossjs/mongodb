@@ -185,4 +185,17 @@ describe("the snapshot sweep", () => {
     expect(removed).toBeGreaterThanOrEqual(0);
     expect((await store.listSnapshots(APP)).map((one) => one.snapshotHash)).not.toContain("h-dead");
   });
+
+  it("keeps the snapshot of a queued and of a running root of the durable queue, not of an ended one", async () => {
+    const store = builds();
+    for (const status of ["queued", "running", "answered"]) {
+      await store.registerBuild(registration(status));
+      await connectionTo(database.url())
+        .db.collection<{ _id: string; [field: string]: unknown }>(Collections.RootExecutionQueue)
+        .insertOne({ _id: status, status, snapshotHash: `h-${status}` });
+    }
+    await store.sweepSnapshots(APP, Date.now() + 60_000);
+    const kept = (await store.listSnapshots(APP)).map((one) => one.snapshotHash);
+    expect(kept.sort()).toEqual(["h-queued", "h-running"]);
+  });
 });
