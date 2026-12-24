@@ -22,6 +22,7 @@ import {
   MongoRootExecutionQueueRepository,
   type MongoConnection,
 } from "../../src/index.js";
+import { holdSnapshotSweep } from "../support/held-snapshot-sweep.js";
 import { RecordingLogger } from "../support/recording-logger.js";
 import { emptyAll, type TestDatabase } from "../support/database.js";
 import { Collections } from "../../src/connection/collections.js";
@@ -100,6 +101,13 @@ async function worldOf(database: TestDatabase, seam: StoreInstanceContext): Prom
       ),
       fencedEffects: new MongoFencedEffectRepository(connection, seam.storeClock),
       outboundCalls: new MongoOutboundCallRepository(connection, seam.storeClock),
+    },
+    // a sweep held open for the core's case of a root queued beside it (agbossjs/agboss#1628); a pin before that case ignores it
+    ...{
+      snapshotSweep: {
+        hold: (application: string, since: number) =>
+          holdSnapshotSweep(connection, application, since),
+      },
     },
     rawRows: () => rawRowsOf(connection),
   };
