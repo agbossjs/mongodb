@@ -72,8 +72,9 @@ export class MongoBuildStore extends MongoBuildReads implements BuildStore {
   /**
    * Saves a snapshot a queued row names when it is gone (agbossjs/agboss#1628), moving no rank. Called after that row is committed. A sweep
    * open beside it holds every guard document, so this transaction conflicts and runs again until the sweep has committed, then
-   * inserts what the sweep removed; a sweep that this one conflicts with runs again and finds the row. Two calls meet on one
-   * guard of sixteen at most, and the later is run again at once.
+   * inserts what the sweep removed; a sweep that this one conflicts with runs again and finds the row. Two calls can meet on one
+   * guard of the sixteen and on the snapshot itself: the later conflicts, the driver runs it again after a short wait, and it
+   * finds the snapshot there. That is a write conflict and never a duplicate key, also when the other committed first.
    */
   readonly ensureSnapshot = (snapshot: SnapshotRegistration): Promise<void> =>
     this.connection.inTransaction(({ db, session }) =>

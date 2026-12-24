@@ -1,5 +1,5 @@
 import { VirtualClock } from "@agboss/core/testing";
-import type { MongoConnection, MongoTransaction } from "../../src/index.js";
+import { Collections, type MongoConnection, type MongoTransaction } from "../../src/index.js";
 import { MongoBuildStore } from "../../src/stores/builds/build-store.js";
 
 /**
@@ -64,6 +64,31 @@ export function conflictOn(connection: MongoConnection): Promise<void> {
       });
     };
   });
+}
+
+/**
+ * The next transaction on `connection` reads once, which fixes what it sees, and does its work only after `meanwhile`; the
+ * function gives how often it ran.
+ */
+export function begunBefore(
+  connection: MongoConnection,
+  meanwhile: () => Promise<unknown>,
+): () => number {
+  const real = connection.inTransaction.bind(connection);
+  let runs = 0;
+  connection.inTransaction = <T>(work: (transaction: MongoTransaction) => Promise<T>) => {
+    connection.inTransaction = real;
+    return real(async (transaction) => {
+      runs += 1;
+      if (runs === 1) {
+        const { db, session } = transaction;
+        await db.collection(Collections.Snapshots).findOne({}, { session });
+        await meanwhile();
+      }
+      return work(transaction);
+    });
+  };
+  return () => runs;
 }
 
 /** The store's own sweep of `application`, held open; the calls beside it are made through `connection` too. */
