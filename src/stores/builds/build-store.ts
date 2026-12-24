@@ -6,11 +6,19 @@ import type {
   RegisteredBuild,
 } from "@agboss/core";
 import type { ClientSession, Db } from "mongodb";
+import { randomInt } from "node:crypto";
 
 import { Collections } from "../../connection/collections.js";
+import { GUARD_SHARDS } from "./build-executions.js";
 import { MongoBuildReads } from "./build-reads.js";
 import { DUPLICATE_KEY, hasCode, idOf } from "../keys.js";
 import { buildRefOf, type BuildDocument, type SnapshotDocument } from "./build-documents.js";
+
+/** The snapshot of a build that registered before, as `ensureSnapshot` saves it again. */
+export type SnapshotRegistration = Pick<
+  BuildRegistration,
+  "application" | "snapshotHash" | "snapshotFormatVersion" | "payload"
+>;
 
 /** How often a rank that two builds drew at once is drawn again before the write gives up. */
 const RANK_TRIES = 10;
@@ -23,25 +31,14 @@ const RANK_TRIES = 10;
  * index (`by_sequence`): two builds that draw one number at once end in a duplicate key, and the loser
  * draws again. A stamp moves a root's latest build up only, in one command filtered on the rank
  * (`latestBuildSequence <= rank`); a stamp and a snapshot sweep both write the application's guard
- * documents in their transactions, so a sweep never decides on a read that a start has outdated.
+ * documents in their transactions, so a sweep never decides on a read that a start has outdated. A registration and
+ * `ensureSnapshot` write one of them too: the sixteen are a lock that a sweep takes whole and any other caller in part.
  */
 export class MongoBuildStore extends MongoBuildReads implements BuildStore {
   readonly registerBuild = (registration: BuildRegistration): Promise<RegisteredBuild> =>
     this.#drawingRank(async (db, session) => {
       const at = this.clock.now();
-      await db.collection<SnapshotDocument>(Collections.Snapshots).updateOne(
-        { _id: idOf(registration.application, registration.snapshotHash) },
-        {
-          $setOnInsert: {
-            application: registration.application,
-            snapshotHash: registration.snapshotHash,
-            snapshotFormatVersion: registration.snapshotFormatVersion,
-            payload: registration.payload,
-            createdAt: at,
-          },
-        },
-        { upsert: true, session },
-      );
+      await this.#savedSnapshot(db, session, registration, at);
       const builds = db.collection<BuildDocument>(Collections.Builds);
       const _id = idOf(registration.application, registration.buildId);
       const known = await builds.findOne({ _id }, { session });
@@ -71,6 +68,38 @@ export class MongoBuildStore extends MongoBuildReads implements BuildStore {
         drift,
       };
     });
+
+  /**
+   * Saves a snapshot a queued row names when it is gone (agbossjs/agboss#1628), moving no rank. Called after that row is committed. A sweep
+   * open beside it holds every guard document, so this transaction conflicts and runs again until the sweep has committed, then
+   * inserts what the sweep removed; a sweep that this one conflicts with runs again and finds the row. Two calls meet on one
+   * guard of sixteen at most, and the later is run again at once.
+   */
+  readonly ensureSnapshot = (snapshot: SnapshotRegistration): Promise<void> =>
+    this.connection.inTransaction(({ db, session }) =>
+      this.#savedSnapshot(db, session, snapshot, this.clock.now()),
+    );
+
+  /**
+   * The snapshot saved when it is not there, under one guard document whichever: an upsert that finds it writes nothing, so without
+   * the guard a sweep that decided before it would remove it unseen.
+   */
+  async #savedSnapshot(
+    db: Db,
+    session: ClientSession,
+    snapshot: SnapshotRegistration,
+    at: Date,
+  ): Promise<void> {
+    const { application, snapshotHash, snapshotFormatVersion, payload } = snapshot;
+    await this.touched(db, session, [randomInt(GUARD_SHARDS)], application);
+    await db.collection<SnapshotDocument>(Collections.Snapshots).updateOne(
+      { _id: idOf(application, snapshotHash) },
+      {
+        $setOnInsert: { application, snapshotHash, snapshotFormatVersion, payload, createdAt: at },
+      },
+      { upsert: true, session },
+    );
+  }
 
   readonly activateBuild = (application: string, buildId: string): Promise<BuildRef | undefined> =>
     this.#drawingRank(async (db, session) => {
