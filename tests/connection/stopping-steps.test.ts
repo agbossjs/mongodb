@@ -2,7 +2,7 @@
  * agbossjs/agboss#1628, ADR-0044 — when a migration looks at the live leases: only with a step pending that is not online-safe. An
  * online-safe one is applied beside the running instances. The steps of 0.1.4 need a stop: a 0.1.3 build knows neither collection.
  */
-import { MigrationSafety } from "@agboss/core";
+import { MigrationSafety } from "@agboss/core/stores";
 import { describe, expect, it } from "vitest";
 import { isStopping, MIGRATIONS, SCHEMA_VERSION } from "../../src/connection/schema-version.js";
 
