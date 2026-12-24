@@ -85,14 +85,14 @@ describe("the expiry of a scope's mark", () => {
 });
 
 describe("deleteExpired", () => {
-  it("removes a result, a mark and a key lock once their expiry has come, and counts them; a forever row stays", async () => {
+  it("removes a result, a mark and a key lock once their expiry has come, and counts the result and the mark; a forever row stays", async () => {
     const target = await instance();
     await run(target, "keyed", later(minutes(5)), { businessKey: "order:1" });
     const { connection, effects } = target;
     const count = (name: string) => connection.db.collection(name).countDocuments();
 
     expect(await effects.deleteExpired(later(minutes(4)))).toBe(0);
-    expect(await effects.deleteExpired(later(minutes(5)))).toBe(3);
+    expect(await effects.deleteExpired(later(minutes(5)))).toBe(2);
 
     expect(await count(Collections.FencedEffectResults)).toBe(0);
     expect(await count(Collections.FencedEffectMarks)).toBe(0);

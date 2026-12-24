@@ -116,7 +116,8 @@ export class MongoFencedEffectRepository extends FencedEffectRepository {
     const due = { expiresAt: { $type: "date", $lte: now } } as const;
     let removed = (await this.#results.deleteMany(due)).deletedCount;
     removed += (await db.collection(Collections.FencedEffectMarks).deleteMany(due)).deletedCount;
-    removed += (await db.collection(Collections.FencedKeyLocks).deleteMany(due)).deletedCount;
+    // the locks go too and are not counted: they are no results, and a call's and a root's are among them
+    await db.collection(Collections.FencedKeyLocks).deleteMany(due);
     return removed;
   }
 

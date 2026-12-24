@@ -1,8 +1,10 @@
-import { OutboundCallStatus } from "@agboss/core";
+import { EffectErasedError, OutboundCallStatus } from "@agboss/core";
 import { describe, expect, it } from "vitest";
+import { Collections } from "../../src/index.js";
 import { testDatabase } from "../support/database.js";
 import {
   gateCommits,
+  gateSnapshots,
   intentOf,
   keyAt,
   NEIGHBOURS,
@@ -55,6 +57,27 @@ describe("an outbound call of one business key from two steps of a new secret's 
       late.open();
 
       expect(await Promise.all(saves)).toEqual([true, false]);
+    },
+  );
+
+  it.each(ORDERS)(
+    "a snapshot older than the first save, whose lock documents a retention removed: still one (first: %s; then: %s)",
+    async (one, other) => {
+      const [a, b] = await pairOn(database);
+      const order = `snapshot-${one}`;
+      const first = await keyAt(a, one, { root: `${order}-a`, order });
+      const second = await keyAt(b, other, { root: `${order}-b`, order });
+      const late = gateSnapshots(b.connection);
+      const save = b.calls.saveIfAbsent(second, intentOf(second));
+      await late.met;
+
+      expect(await a.calls.saveIfAbsent(first, intentOf(first))).toBe(true);
+      await a.effects.deleteExpired(new Date("2100-01-01T00:00:00Z"));
+      const locks = a.connection.db.collection(Collections.FencedKeyLocks);
+      expect(await locks.countDocuments()).toBe(0);
+      late.open();
+
+      expect(await save).toBe(false);
     },
   );
 
@@ -126,7 +149,7 @@ describe("a call recorded under the other secret's digest", () => {
 
     await calls.eraseData(tenantErasure("rotation-erased"));
 
-    await expect(calls.findByKey(second)).rejects.toThrow();
+    await expect(calls.findByKey(second)).rejects.toThrow(EffectErasedError);
     expect(await calls.saveIfAbsent(second, intentOf(second))).toBe(false);
   });
 });

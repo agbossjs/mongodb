@@ -1,4 +1,4 @@
-import { IdempotencyRunStatus } from "@agboss/core";
+import { EffectErasedError, IdempotencyRunStatus } from "@agboss/core";
 import { effectKeyForTesting } from "@agboss/core/testing/contracts";
 import { describe, expect, it } from "vitest";
 import { testDatabase } from "../support/database.js";
@@ -92,6 +92,8 @@ describe("a result stored under the other secret's digest", () => {
 
     await b.effects.eraseData(tenantErasure(tenantId));
 
-    await expect(b.effects.runOnce(second, () => ({ by: "second" }))).rejects.toThrow();
+    await expect(b.effects.runOnce(second, () => ({ by: "second" }))).rejects.toThrow(
+      EffectErasedError,
+    );
   });
 });

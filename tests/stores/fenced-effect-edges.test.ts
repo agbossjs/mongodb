@@ -184,7 +184,7 @@ describe("the stored result", () => {
 });
 
 describe("the retention sweep (agbossjs/agboss#1317: deleteExpired by each document's expiresAt)", () => {
-  it("removes the results, the marks and the key locks whose expiry has come, keeps a later or a forever one, and counts them", async () => {
+  it("removes the results, the marks and the key locks whose expiry has come, keeps a later or a forever one, and counts the results and the marks", async () => {
     const { connection, effects } = await instance();
     const past = new Date("2026-01-01T00:00:00.000Z");
     const future = new Date("2026-03-01T00:00:00.000Z");
@@ -212,7 +212,7 @@ describe("the retention sweep (agbossjs/agboss#1317: deleteExpired by each docum
       { _id: "l-new", expiresAt: future },
     ]);
 
-    expect(await effects.deleteExpired(now)).toBe(4);
+    expect(await effects.deleteExpired(now)).toBe(3);
 
     const ids = async (collection: typeof results) =>
       (await collection.find({}).sort({ _id: 1 }).toArray()).map((one) => one._id);

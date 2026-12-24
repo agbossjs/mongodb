@@ -325,7 +325,9 @@ a 30 s lease renewed every quarter, each renewal bounded at 5 s, a 1 s safety ma
   [`transactionLifetimeLimitSeconds`](https://www.mongodb.com/docs/manual/reference/parameters/#mongodb-parameter-param.transactionLifetimeLimitSeconds)
   (60 s by default): keep it short — store a receipt, not a document.
 - **Sharded clusters** are accepted by the start check; the tests and the fault suite run on a replica
-  set only.
+  set only. Keep `MongoTransactionReadConcern.Snapshot`, the default, on one: with `Majority` each shard
+  has a snapshot of its own, so two instances that write under different secrets while an
+  `idempotencySecret` is replaced can both record one business key (agbossjs/agboss#1628).
 
 #### What happens when a fenced work runs long?
 

@@ -10,6 +10,7 @@ import type { EffectKey, OutboundCallIntent, OutboundCallState } from "@agboss/c
 import { VirtualClock } from "@agboss/core/testing";
 import { hours } from "@agboss/core/units";
 import {
+  Collections,
   type MongoConnection,
   MongoExecutionLeaseRepository,
   MongoFencedEffectRepository,
@@ -88,6 +89,24 @@ export function gateCommits(connection: MongoConnection): CommitGate {
       return result;
     });
   };
+  return { met: met.promise, open: opened.settle };
+}
+
+/**
+ * Puts a gate behind the first read of each of `connection`'s transactions from now on: its snapshot is open and older than
+ * whatever commits before the gate opens. A transaction that a conflict runs again finds the gate open.
+ */
+export function gateSnapshots(connection: MongoConnection): CommitGate {
+  const [met, opened] = [settled(), settled()];
+  const inTransaction = connection.inTransaction.bind(connection);
+  connection.inTransaction = (work) =>
+    inTransaction(async (transaction) => {
+      const { db, session } = transaction;
+      await db.collection(Collections.OutboundCalls).findOne({}, { session });
+      met.settle();
+      await opened.promise;
+      return work(transaction);
+    });
   return { met: met.promise, open: opened.settle };
 }
 
