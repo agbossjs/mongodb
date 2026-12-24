@@ -42,33 +42,67 @@ async function* erasedAmong(
   }
 }
 
-/** What a sweep found of erased trees, and where. */
-interface Found {
-  readonly code: string;
+/** One clean-up: what it finishes, and the work, which says how much it erased as it goes. */
+interface CleanUp {
+  /** The start of its codes in the log. */
+  readonly source: "root-queue" | "execution-stream";
   readonly table: string;
   /** What is counted: rows of the table, or streams of it. */
   readonly unit: "rows" | "streams";
-  readonly count: number;
+  readonly run: (erased: (count: number) => void) => Promise<void>;
 }
 
-/** Says how much was left behind, when anything was; the count, for the sweep's own. */
-function told(logger: Logger, clock: Clock, found: Found): number {
-  const { code, table, unit, count } = found;
-  if (count > 0)
+/** An error by its class and the server's code; its text may quote a stored value, so it is not logged. */
+const kindOf = (error: unknown): string =>
+  error instanceof Error
+    ? [
+        error.name,
+        z.object({ code: z.union([z.string(), z.number()]) }).safeParse(error).data?.code,
+      ]
+        .filter((part) => part !== undefined)
+        .join(" ")
+    : typeof error;
+
+/**
+ * Runs a clean-up and says how much was left behind, when anything was; the count, for the sweep's own. It never rejects: a failure
+ * is logged and the next sweep tries again, because the retention that follows must run whatever happened here — a table that
+ * only grows would make the clean-up fail for good. What went before the failure is counted.
+ */
+async function cleanedUp(logger: Logger, clock: Clock, cleanUp: CleanUp): Promise<number> {
+  const { source, table, unit } = cleanUp;
+  const warn = (what: string, message: string, rows: number): void => {
     logger.write({
       level: LogLevel.Warn,
-      code,
-      message:
-        `${String(count)} ${unit} of ${table} belonged to erased trees and were erased now: their erasure had not removed them ` +
-        "(an instance of an older version ran it, or it is still running)",
+      code: `${source}.${what}`,
+      message,
       time: clock.now(),
-      attributes: { table, rows: count },
+      attributes: { table, rows },
     });
-  return count;
+  };
+  let total = 0;
+  try {
+    await cleanUp.run((count) => {
+      total += count;
+    });
+  } catch (error) {
+    warn(
+      "erasure-unfinished",
+      `${table} may still hold ${unit} of erased trees: the clean-up failed (${kindOf(error)}); the next sweep tries again`,
+      total,
+    );
+  }
+  if (total > 0)
+    warn(
+      "erasure-finished",
+      `${String(total)} ${unit} of ${table} belonged to erased trees and were erased now: their erasure had not removed them ` +
+        "(an instance of an older version ran it, or it is still running)",
+      total,
+    );
+  return total;
 }
 
 /** Erases what is left of erased trees in the root queue: a keyed root is tombstoned, any other deleted; how many. */
-export async function finishedRootQueue(
+export function finishedRootQueue(
   { db }: Pick<MongoConnection, "db">,
   logger: Logger,
   clock: Clock,
@@ -80,17 +114,17 @@ export async function finishedRootQueue(
       .sort({ _id: 1 })
       .limit(BATCH)
       .toArray();
-  let count = 0;
-  for await (const ids of erasedAmong(db, read)) {
-    const ofErasedTrees: Document = { _id: { $in: [...ids] } };
-    const { deleted, tombstoned } = await erasedRoots(db, ofErasedTrees);
-    count += deleted + tombstoned;
-  }
-  return told(logger, clock, {
-    code: "root-queue.erasure-finished",
+  return cleanedUp(logger, clock, {
+    source: "root-queue",
     table: Collections.RootExecutionQueue,
     unit: "rows",
-    count,
+    run: async (erased) => {
+      for await (const ids of erasedAmong(db, read)) {
+        const ofErasedTrees: Document = { _id: { $in: [...ids] } };
+        const { deleted, tombstoned } = await erasedRoots(db, ofErasedTrees);
+        erased(deleted + tombstoned);
+      }
+    },
   });
 }
 
@@ -109,7 +143,7 @@ function deletedStream(connection: MongoConnection, _id: string): Promise<number
 }
 
 /** Deletes the streams of erased trees; how many streams. */
-export async function finishedStreams(
+export function finishedStreams(
   connection: MongoConnection,
   logger: Logger,
   clock: Clock,
@@ -121,13 +155,13 @@ export async function finishedStreams(
       .sort({ _id: 1 })
       .limit(BATCH)
       .toArray();
-  let count = 0;
-  for await (const ids of erasedAmong(connection.db, read))
-    for (const id of ids) count += await deletedStream(connection, id);
-  return told(logger, clock, {
-    code: "execution-stream.erasure-finished",
+  return cleanedUp(logger, clock, {
+    source: "execution-stream",
     table: Collections.ExecutionStreamHeads,
     unit: "streams",
-    count,
+    run: async (erased) => {
+      for await (const ids of erasedAmong(connection.db, read))
+        for (const id of ids) erased(await deletedStream(connection, id));
+    },
   });
 }

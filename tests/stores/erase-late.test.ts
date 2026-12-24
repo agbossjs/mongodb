@@ -7,10 +7,11 @@ import {
   ExecutionRecordStatus,
   LogLevel,
   type QueuedRootExecution,
+  type RootExecutionQueueRepository,
   type SequencedExecutionEvent,
 } from "@agboss/core";
 import { VirtualClock } from "@agboss/core/testing";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   Collections,
   MongoExecutionStreamRepository,
@@ -84,6 +85,7 @@ async function stores() {
   const clock = new VirtualClock();
   const context = new TestApplicationContext("instance-1");
   return {
+    connection,
     logger,
     queue: new MongoRootExecutionQueueRepository(connection, clock, context, logger),
     streams: new MongoExecutionStreamRepository(connection, clock, logger),
@@ -127,6 +129,19 @@ const streamRoots = async () => ({
   heads: await rootsOf(Collections.ExecutionStreamHeads),
   events: await rootsOf(Collections.ExecutionStreamEvents),
 });
+
+/** A root that a worker answered. */
+async function endedRoot(queue: RootExecutionQueueRepository): Promise<void> {
+  await queue.enqueue(rootOf("ended"));
+  const claimed = await queue.claimNextQueued();
+  expect(claimed?.executionId).toBe("ended");
+  await queue.completeIfClaimed(
+    "default",
+    "ended",
+    claimed?.claimedAt ?? LONG_AGO,
+    ExecutionRecordStatus.Answered,
+  );
+}
 
 describe("the sweep finishes an erasure an older version ran", () => {
   it("of the root queue: a keyed root is tombstoned, any other deleted; another tree and another tenant keep theirs", async () => {
@@ -191,18 +206,39 @@ describe("the sweep finishes an erasure an older version ran", () => {
   it("more than one batch is finished in one sweep, and the expired rows of the same sweep are counted with it", async () => {
     const { queue, logger } = await stores();
     await plantedErased(MORE_THAN_A_BATCH);
-    await queue.enqueue(rootOf("ended"));
-    const claimed = await queue.claimNextQueued();
-    expect(claimed?.executionId).toBe("ended");
-    await queue.completeIfClaimed(
-      "default",
-      "ended",
-      claimed?.claimedAt ?? LONG_AGO,
-      ExecutionRecordStatus.Answered,
-    );
+    await endedRoot(queue);
 
     expect(await queue.deleteExpiredBefore(FAR_AHEAD)).toBe(MORE_THAN_A_BATCH + 1);
 
     expect(logger.entries).toMatchObject([{ attributes: { rows: MORE_THAN_A_BATCH } }]);
+  });
+
+  it("a clean-up that fails is logged and stops nothing: the expired rows and streams of the same sweep still go", async () => {
+    const { connection, queue, streams, logger } = await stores();
+    await endedRoot(queue);
+    await streams.appendBatch(treeOf("old"), [eventOf("old")], {
+      maxEventsPerTree: 10,
+      expiresAt: new Date("2026-01-06T00:00:00.000Z"),
+    });
+    const db = connection.db;
+    const real = db.collection.bind(db);
+    const broken = vi.spyOn(db, "collection").mockImplementation((name, options) => {
+      if (name === Collections.TreeFences) throw new Error("no fences");
+      return real(name, options);
+    });
+    try {
+      expect(await queue.deleteExpiredBefore(FAR_AHEAD)).toBe(1);
+      expect(await streams.deleteExpired(FAR_AHEAD, () => Promise.resolve(true))).toBe(1);
+    } finally {
+      broken.mockRestore();
+    }
+
+    expect(await streamRoots()).toEqual({ heads: [], events: [] });
+    expect(logger.entries).toMatchObject([
+      { code: "root-queue.erasure-unfinished", attributes: { rows: 0 } },
+      { code: "execution-stream.erasure-unfinished", attributes: { rows: 0 } },
+    ]);
+    expect(await queue.deleteExpiredBefore(LONG_AGO)).toBe(0);
+    expect(logger.entries).toHaveLength(2);
   });
 });

@@ -6,6 +6,9 @@ import type { EventDocument, HeadDocument } from "./stream-documents.js";
 
 /** The sweep of expired streams (agbossjs/agboss#1613): only an ended tree's, asked before its documents go. */
 
+/** How many expired heads one page of the read holds. */
+const PAGE = 200;
+
 const Tree = z.object({ tenantId: z.string(), rootExecutionId: z.string(), _id: z.string() });
 
 /** One stream removed, when its expiry is still before the cutoff; how many heads went. */
@@ -34,15 +37,15 @@ export async function deletedExpired(
   cutoff: Date,
   isEnded: EndedTree,
 ): Promise<number> {
-  const found = await connection.db
+  // read through the cursor, a page in memory at a time, however many have expired
+  const found = connection.db
     .collection<HeadDocument>(Collections.ExecutionStreamHeads)
     .find(
       { expiresAt: { $type: "date", $lt: cutoff } },
-      { projection: { tenantId: 1, rootExecutionId: 1 } },
-    )
-    .toArray();
+      { projection: { tenantId: 1, rootExecutionId: 1 }, batchSize: PAGE },
+    );
   let removed = 0;
-  for (const head of found) {
+  for await (const head of found) {
     const tree = Tree.parse(head);
     // an ended tree stays ended: asked before its documents go, never a live tree's are removed
     if (!(await isEnded({ tenantId: tree.tenantId, rootExecutionId: tree.rootExecutionId })))
